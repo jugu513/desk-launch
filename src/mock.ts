@@ -96,7 +96,7 @@ function defaultSettings(): T.Settings {
     data_dir: "",
     backup_keep: 10,
     last_backup: null,
-    ai: { enabled: true, base_url: "", model: "", api_key: "" },
+    ai: { enabled: true, base_url: "", model: "", api_key: "", mode: "standard" },
     launcher_width: 680,
     custom_commands: [],
     pinned: [],
@@ -121,6 +121,7 @@ function load(): MockState {
       const parsed = JSON.parse(raw) as MockState;
       parsed.settings = { ...defaultSettings(), ...parsed.settings };
       parsed.settings.ai = { ...defaultSettings().ai, ...(parsed.settings.ai || {}) };
+      parsed.settings.ai.mode = normalizeAiMode(parsed.settings.ai.mode);
       parsed.opened = parsed.opened || [];
       parsed.usage = parsed.usage || { items: {} };
       return parsed;
@@ -180,12 +181,13 @@ function validateSettings(s: T.Settings): T.Settings {
     kws.push({ key, name, url });
   }
   out.keywords = kws;
-  const ai = out.ai || { enabled: true, base_url: "", model: "", api_key: "" };
+  const ai = out.ai || { enabled: true, base_url: "", model: "", api_key: "", mode: "standard" };
   out.ai = {
     enabled: ai.enabled !== false,
     base_url: String(ai.base_url || "").trim(),
     model: String(ai.model || "").trim(),
     api_key: String(ai.api_key || "").trim(),
+    mode: normalizeAiMode(ai.mode),
   };
   out.launcher_width = Math.min(900, Math.max(480, Number(out.launcher_width) || 680));
   out.pinned = Array.from(new Set((out.pinned || []).map((p) => String(p || "").trim()).filter(Boolean)));
@@ -232,12 +234,12 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
         .map((x) => x.f);
     }
     case "summarize_web": {
-      if (!s.settings.ai.enabled) throw new Error("AI 功能未开启，请到 设置 → AI 打开");
+      if (!s.settings.ai.enabled) throw new Error("AI 智能增强未开启，请到 设置 → AI 智能增强 打开");
       const query = String(args.query || "").trim();
       if (!query) throw new Error("要总结什么？在 ? 后面输入关键词");
       return {
         query,
-        summary: `（浏览器预览）这里是「${query}」的网页搜索结果总结：\n1. 要点一：抓取搜索结果和网页正文后归纳。\n2. 要点二：真实运行时由 AI 接口返回，纯文本、不读图。\n3. 要点三：下面列出参考来源，点一下用浏览器打开。`,
+        summary: `（浏览器预览）这里是「${query}」的网页搜索结果总结：\n1. 要点一：抓取搜索结果和网页正文后归纳。\n2. 要点二：真实运行时由 AI 智能增强接口返回，纯文本、不读图。\n3. 要点三：下面列出参考来源，点一下用浏览器打开。`,
         sources: [
           { title: `${query} - 搜索结果`, url: `https://cn.bing.com/search?q=${encodeURIComponent(query)}`, snippet: "在必应里查看全部结果" },
           { title: "示例来源", url: "https://example.com/", snippet: "示例网页摘要" },
@@ -247,11 +249,40 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       } satisfies T.SummaryResult;
     }
     case "ask_ai": {
-      if (!s.settings.ai.enabled) throw new Error("AI 功能未开启，请到 设置 → AI 打开");
+      if (!s.settings.ai.enabled) throw new Error("AI 智能增强未开启，请到 设置 → AI 智能增强 打开");
       const q = String(args.question || "").trim();
       if (!q) throw new Error("要问什么？在 ai 后面输入问题");
-      return `（浏览器预览）AI 对「${q}」的回答：这是纯文本对话的示例回复。`;
+      return `（浏览器预览）AI 智能增强对「${q}」的回答：这是纯文本对话的示例回复。`;
     }
+    case "ai_plan_launch": {
+      if (!s.settings.ai.enabled) throw new Error("AI 智能增强未开启，请到 设置 → AI 智能增强 打开");
+      const instruction = String(args.instruction || "").trim();
+      if (!instruction) throw new Error("要执行什么？在 do 后面输入指令");
+      if (Array.from(instruction).length > 500) throw new Error("指令太长，最多 500 个字符");
+      const mode = normalizeAiMode(s.settings.ai.mode);
+      const plan = mockPlanInstruction(instruction, s).join("\n");
+      if (mode === "fast") {
+        return {
+          mode,
+          plan,
+          review: "快速模式：直接生成，未做复核",
+          authorized: true,
+          rounds: 1,
+        } satisfies T.AiPlan;
+      }
+      return {
+        mode,
+        plan,
+        review:
+          mode === "precise"
+            ? "精准模式复核通过：多轮检查后计划满足需求，操作名与参数完整。"
+            : "标准模式复核通过：计划满足需求，操作名与参数合法完整。",
+        authorized: true,
+        rounds: mode === "precise" ? 3 : 2,
+      } satisfies T.AiPlan;
+    }
+    case "ai_apply_launch":
+      return mockApplyPlan(s, String(args.plan || ""));
     case "list_windows":
       return MOCK_WINDOWS;
     case "focus_window":
@@ -362,6 +393,193 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     default:
       throw new Error(`mock 未实现命令：${cmd}`);
   }
+}
+
+function normalizeAiMode(m: unknown): "fast" | "standard" | "precise" {
+  return m === "fast" || m === "precise" ? m : "standard";
+}
+
+function mockPlanInstruction(instruction: string, s: MockState): string[] {
+  const t = instruction.trim();
+  const lines: string[] = [];
+  const wantsSettings = (/设置/.test(t) && /(打开|进入|开|去|显示|查看)/.test(t)) || /^设置$/.test(t);
+  if (wantsSettings) lines.push("settings");
+
+  for (const e of MOCK_INDEX) {
+    if (e.name === "设置" && wantsSettings) continue;
+    if (t.includes(e.name)) lines.push(`open_app "${e.name}"`);
+  }
+
+  const urlMatch = /(https?:\/\/[^\s"“”]+)/i.exec(t);
+  if (urlMatch) {
+    lines.push(`open_url "${urlMatch[1]}"`);
+  } else if (/打开网址|打开链接/.test(t)) {
+    const rest = t.replace(/.*?(?:打开网址|打开链接)\s*/, "").trim();
+    if (rest) lines.push(`open_url "${/^https?:\/\//i.test(rest) ? rest : "https://" + rest}"`);
+  }
+
+  const calcMatch = /(?:计算|算一下|算)\s*([0-9a-zA-Z+\-*/%^().\s]+)$/.exec(t);
+  if (calcMatch) {
+    const expr = calcMatch[1].trim();
+    if (expr && /[0-9]/.test(expr) && evalExpression(expr)) lines.push(`calc "${expr}"`);
+  }
+
+  if (!lines.some((l) => l.startsWith("open_url") || l.startsWith("open_app"))) {
+    const searchMatch = /(?:搜索|搜一下|搜|查询)\s*(.+)$/.exec(t);
+    if (searchMatch) {
+      const term = searchMatch[1].replace(/^["“]|["”]$/g, "").trim();
+      if (term) lines.push(`search_web "${term}"`);
+    }
+  }
+
+  if (/锁屏|锁定屏幕|锁定电脑/.test(t)) lines.push("system lock");
+  if (/睡眠|休眠/.test(t)) lines.push("system sleep");
+  if (/回收站/.test(t)) lines.push("system recycle");
+  if (/隐藏启动器|隐藏窗口/.test(t) || t === "隐藏") lines.push("hide");
+
+  for (const c of s.settings.custom_commands || []) {
+    if (c.name && t.includes(c.name)) lines.push(`custom "${c.name}"`);
+  }
+
+  if (lines.length === 0) {
+    if (/^https?:\/\//i.test(t)) lines.push(`open_url "${t}"`);
+    else if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(t)) lines.push(`open_url "https://${t}"`);
+    else lines.push(`search_web "${t}"`);
+  }
+  return Array.from(new Set(lines));
+}
+
+function parseMockDsl(text: string): { op: string; args: string[] }[] {
+  const ops: { op: string; args: string[] }[] = [];
+  let lineNo = 0;
+  for (const raw of text.split(/\r?\n/)) {
+    lineNo++;
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const tokens: string[] = [];
+    let i = 0;
+    while (i < line.length) {
+      while (i < line.length && /\s/.test(line[i])) i++;
+      if (i >= line.length) break;
+      if (line[i] === '"') {
+        i++;
+        let buf = "";
+        let closed = false;
+        while (i < line.length) {
+          const c = line[i];
+          if (c === "\\" && i + 1 < line.length) {
+            const n = line[i + 1];
+            buf += n === "n" ? "\n" : n === "t" ? "\t" : n;
+            i += 2;
+            continue;
+          }
+          if (c === '"') {
+            closed = true;
+            i++;
+            break;
+          }
+          buf += c;
+          i++;
+        }
+        if (!closed) throw new Error(`第 ${lineNo} 行：引号没有闭合`);
+        tokens.push(buf);
+      } else {
+        let buf = "";
+        while (i < line.length && !/\s/.test(line[i])) {
+          buf += line[i];
+          i++;
+        }
+        tokens.push(buf);
+      }
+    }
+    if (tokens.length) ops.push({ op: tokens[0], args: tokens.slice(1) });
+  }
+  return ops;
+}
+
+function mockApplyPlan(s: MockState, planText: string): T.AiApplyResult {
+  if (!s.settings.ai.enabled) throw new Error("AI 智能增强未开启，请到 设置 → AI 智能增强 打开");
+  const ops = parseMockDsl(planText);
+  if (!ops.length) throw new Error("计划里没有可执行的操作");
+  const messages: string[] = [];
+  for (let i = 0; i < ops.length; i++) {
+    const { op, args } = ops[i];
+    const arg = (args[0] || "").trim();
+    try {
+      switch (op) {
+        case "open_app": {
+          const q = arg.toLowerCase();
+          const entry =
+            MOCK_INDEX.find((e) => e.name.toLowerCase() === q) ||
+            MOCK_INDEX.find((e) => (e.initials || "").toLowerCase() === q) ||
+            MOCK_INDEX.find((e) => e.name.toLowerCase().includes(q));
+          if (!entry) throw new Error(`找不到应用「${arg}」`);
+          recordOpen(s, "path", entry.path);
+          messages.push(`已打开 ${entry.name}`);
+          break;
+        }
+        case "open_file": {
+          const q = arg.toLowerCase();
+          const entry =
+            MOCK_INDEX.find((e) => e.path.toLowerCase() === q || e.name.toLowerCase() === q) ||
+            MOCK_FILES.find((f) => f.path.toLowerCase() === q || f.name.toLowerCase() === q);
+          if (entry) {
+            recordOpen(s, "path", entry.path);
+            messages.push(`已打开 ${entry.name}`);
+          } else if (/[\\/]/.test(arg)) {
+            recordOpen(s, "path", arg);
+            messages.push(`已打开 ${arg.split(/[\\/]/).pop() || arg}`);
+          } else {
+            throw new Error(`找不到文件「${arg}」`);
+          }
+          break;
+        }
+        case "open_url": {
+          if (!/^https?:\/\//i.test(arg)) throw new Error("只支持 http/https 链接");
+          recordOpen(s, "url", arg);
+          messages.push(`已打开网址 ${arg}`);
+          break;
+        }
+        case "search_web": {
+          const url = `https://cn.bing.com/search?q=${encodeURIComponent(arg)}`;
+          recordOpen(s, "url", url);
+          messages.push(`已搜索「${arg}」`);
+          break;
+        }
+        case "calc": {
+          const r = evalExpression(arg);
+          if (!r) throw new Error(`算不出「${arg}」`);
+          messages.push(`计算结果：${r.display}`);
+          break;
+        }
+        case "settings":
+          recordOpen(s, "settings", "settings");
+          messages.push("已打开设置");
+          break;
+        case "hide":
+          s.hidden_at = new Date().toISOString();
+          save(s);
+          emit("launcher-hidden");
+          messages.push("已隐藏启动器");
+          break;
+        case "system": {
+          if (!["lock", "sleep", "recycle"].includes(arg)) throw new Error("system 只支持 lock、sleep、recycle");
+          recordOpen(s, "system", arg);
+          messages.push(arg === "lock" ? "已锁屏" : arg === "sleep" ? "已进入睡眠" : "已清空回收站");
+          break;
+        }
+        case "custom":
+          recordOpen(s, "custom", arg);
+          messages.push(`已运行自定义命令「${arg}」`);
+          break;
+        default:
+          throw new Error(`未知操作「${op}」`);
+      }
+    } catch (e) {
+      throw new Error(`第 ${i + 1} 条操作失败：${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  return { messages };
 }
 
 function hotkeyErrors(hotkey: string): string[] {

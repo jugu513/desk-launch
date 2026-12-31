@@ -52,6 +52,7 @@ const files = [
   "src-tauri/src/filesearch.rs",
   "src-tauri/src/fileindex.rs",
   "src-tauri/src/ai.rs",
+  "src-tauri/src/dsl.rs",
   "src-tauri/src/web.rs",
   "src-tauri/src/names.rs",
   "src-tauri/src/winutil.rs",
@@ -114,13 +115,22 @@ for (const f of ["README.md", "README.en.md", "docs/FAQ.md"]) {
   check(!/程序副本|备份程序本体|LOCALAPPDATA.*Programs|Programs\\快捷启动|Programs\/快捷启动/.test(t), `${f} 不提程序副本`);
 }
 
-// AI：内置星火免费模型，纯文本；文档写明用法与限制
-check(readme.includes("AI") && readme.includes("星火"), "README 写明 AI 功能");
-check(read("docs/FAQ.md").includes("AI"), "FAQ 有 AI 说明");
+// AI 智能增强：内置星火免费模型，纯文本；三档模式与启动器操作 DSL
+check(readme.includes("AI 智能增强") && readme.includes("星火"), "README 写明 AI 智能增强与星火");
+check(readme.includes("快速") && readme.includes("精准"), "README 写明快速 / 精准模式");
+check(readme.includes("do 指令"), "README 写明 do 指令");
+check(readmeEn.includes("AI 智能增强") && readmeEn.includes("do instruction"), "README.en 写明 AI 智能增强与 do 指令");
+const faq = read("docs/FAQ.md");
+check(faq.includes("AI 智能增强") && faq.includes("do 指令"), "FAQ 有 AI 智能增强与 do 指令说明");
+check(faq.includes("快速") && faq.includes("精准"), "FAQ 写明三档模式");
+check(!/设置 → AI(?! 智能增强)/.test(faq), "FAQ 不保留旧「设置 → AI」文案");
 const aiRs = read("src-tauri/src/ai.rs");
 check(aiRs.includes("spark-api-open.xf-yun.com"), "AI 内置接口是星火");
 check(aiRs.includes("BUILTIN_KEY_BYTES"), "AI 内置密钥存在");
-check(!/支持作者|赞助|捐赠/.test(read("docs/FAQ.md")), "FAQ 不出现「支持作者 / 赞助 / 捐赠」");
+check(aiRs.includes("pub fn plan_with") && aiRs.includes("pub fn valid_mode"), "AI 具备计划生成与模式校验");
+const dslRs = read("src-tauri/src/dsl.rs");
+check(dslRs.includes("pub fn parse_plan") && dslRs.includes("pub fn apply_plan"), "DSL 解析与执行存在");
+check(!/支持作者|赞助|捐赠/.test(faq), "FAQ 不出现「支持作者 / 赞助 / 捐赠」");
 
 // 计算器不用 eval
 const calcRs = read("src-tauri/src/calc.rs");

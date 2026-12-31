@@ -1,3 +1,5 @@
+use crate::ai;
+use crate::dsl::{self, PlanRunner};
 use crate::filesearch::{self, SearchOptions};
 use crate::fileindex;
 use crate::index;
@@ -388,7 +390,141 @@ pub async fn ask_ai(app: AppHandle, question: String) -> Result<String, String> 
     };
     tauri::async_runtime::spawn_blocking(move || web::ask(&ai, &question))
         .await
-        .map_err(|e| format!("AI 调用失败: {e}"))?
+        .map_err(|e| format!("AI 智能增强调用失败: {e}"))?
+}
+
+/// 构造启动器操作计划用的系统提示词：DSL 规格 + 可用应用/自定义命令摘要。
+pub fn build_plan_system(index: &[IndexEntry], custom_names: &[String]) -> String {
+    let mut out = String::new();
+    out.push_str("你是快捷启动的操作计划生成器。根据用户的中文指令，输出启动器操作计划。每行只写一个操作，只输出 DSL 行，不要任何解释、编号或 Markdown 围栏。\n\n");
+    out.push_str("可用操作：\n");
+    out.push_str("- open_app \"名称\"：打开索引里的应用或快捷方式（按名称或拼音首字母匹配）\n");
+    out.push_str("- open_file \"路径或名称\"：打开文件或文件夹（绝对路径存在则打开，否则按索引名称匹配）\n");
+    out.push_str("- open_url \"https://...\"：用默认浏览器打开网址（只允许 http/https）\n");
+    out.push_str("- search_web \"关键词\"：用默认浏览器打开必应搜索\n");
+    out.push_str("- calc \"算式\"：计算并返回结果（不打开窗口）\n");
+    out.push_str("- settings：打开设置\n");
+    out.push_str("- hide：隐藏启动器\n");
+    out.push_str("- system <lock|sleep|recycle>：锁屏 / 睡眠 / 清空回收站\n");
+    out.push_str("- custom \"命令名\"：运行设置里的自定义命令\n\n");
+    out.push_str("规则：\n");
+    out.push_str("1. 每行一个操作，格式为 op 位置参数，含空格的参数用双引号包住。\n");
+    out.push_str("2. 只能使用上面列出的操作，参数要合法完整，不要编造不存在的应用或命令。\n");
+    out.push_str("3. 优先用 open_app 打开已安装的应用；没有对应应用时再考虑 open_url 或 search_web。\n");
+    out.push_str("4. 不要输出解释文字、编号、Markdown 代码块。\n\n");
+    out.push_str("可用应用（名称 / 拼音首字母 / 类型，最多 200 条）：\n");
+    if index.is_empty() {
+        out.push_str("（暂无索引应用）\n");
+    } else {
+        for e in index.iter().take(200) {
+            let initials = if e.initials.is_empty() { "-" } else { e.initials.as_str() };
+            out.push_str(&format!("- {} / {} / {}\n", e.name, initials, e.kind));
+        }
+    }
+    out.push_str("\n可用自定义命令：\n");
+    if custom_names.is_empty() {
+        out.push_str("（无）\n");
+    } else {
+        for name in custom_names.iter().take(30) {
+            out.push_str(&format!("- {name}\n"));
+        }
+    }
+    out
+}
+
+#[tauri::command]
+pub async fn ai_plan_launch(app: AppHandle, instruction: String) -> Result<AiPlan, String> {
+    let ins = instruction.trim().to_string();
+    if ins.is_empty() {
+        return Err("要执行什么？在 do 后面输入指令".into());
+    }
+    if ins.chars().count() > 500 {
+        return Err("指令太长，最多 500 个字符".into());
+    }
+    let (ai_settings, index_entries, custom_names) = {
+        let state = app.state::<AppState>();
+        let store = lock_store(&state)?;
+        let ai_settings = store.settings.ai.clone();
+        let custom_names: Vec<String> = store
+            .settings
+            .custom_commands
+            .iter()
+            .map(|c| c.name.clone())
+            .collect();
+        let index_entries = state
+            .index
+            .lock()
+            .map(|i| i.entries.clone())
+            .unwrap_or_default();
+        (ai_settings, index_entries, custom_names)
+    };
+    let system = build_plan_system(&index_entries, &custom_names);
+    let user = format!("用户需求：{ins}");
+    tauri::async_runtime::spawn_blocking(move || ai::run_plan(&ai_settings, &system, &user))
+        .await
+        .map_err(|e| format!("生成操作计划失败: {e}"))?
+}
+
+struct TauriRunner<'a> {
+    app: &'a AppHandle,
+}
+
+impl PlanRunner for TauriRunner<'_> {
+    fn open_path(&self, path: &str) -> Result<(), String> {
+        self.app
+            .opener()
+            .open_path(path.to_string(), None::<&str>)
+            .map_err(|e| format!("打开失败: {e}"))
+    }
+
+    fn open_url(&self, url: &str) -> Result<(), String> {
+        self.app
+            .opener()
+            .open_url(url.to_string(), None::<&str>)
+            .map_err(|e| format!("打开链接失败: {e}"))
+    }
+
+    fn open_settings(&self) -> Result<(), String> {
+        windows::create_settings_window(self.app)
+    }
+
+    fn hide_launcher(&self) -> Result<(), String> {
+        windows::hide_launcher(self.app);
+        Ok(())
+    }
+
+    fn system_action(&self, action: &str) -> Result<(), String> {
+        winutil::system_action(action)
+    }
+
+    fn run_custom(&self, command: &str) -> Result<(), String> {
+        winutil::run_custom(command)
+    }
+}
+
+#[tauri::command]
+pub fn ai_apply_launch(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    plan: String,
+) -> Result<AiApplyResult, String> {
+    let (index_entries, custom_commands) = {
+        let store = lock_store(&state)?;
+        let custom_commands = store.settings.custom_commands.clone();
+        let index_entries = state
+            .index
+            .lock()
+            .map(|i| i.entries.clone())
+            .unwrap_or_default();
+        (index_entries, custom_commands)
+    };
+    let ctx = dsl::ApplyContext {
+        index: &index_entries,
+        custom_commands: &custom_commands,
+    };
+    let runner = TauriRunner { app: &app };
+    let messages = dsl::apply_plan(&plan, &ctx, &runner)?;
+    Ok(AiApplyResult { messages })
 }
 
 #[tauri::command]
@@ -439,4 +575,41 @@ pub fn get_usage(state: State<'_, AppState>) -> Result<UsageFile, String> {
 pub fn clear_usage(state: State<'_, AppState>) -> Result<UsageFile, String> {
     let mut store = lock_store(&state)?;
     store.clear_usage()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(name: &str) -> IndexEntry {
+        IndexEntry {
+            name: name.into(),
+            path: format!("C:\\Start\\{name}.lnk"),
+            kind: "lnk".into(),
+            source: "开始菜单".into(),
+            initials: "cs".into(),
+        }
+    }
+
+    #[test]
+    fn plan_system_prompt_contains_dsl_and_caps_entries() {
+        let index: Vec<IndexEntry> = (0..260).map(|i| entry(&format!("应用{i}"))).collect();
+        let custom = vec!["清理临时".to_string()];
+        let prompt = build_plan_system(&index, &custom);
+        for op in ["open_app", "open_file", "open_url", "search_web", "calc", "settings", "hide", "system", "custom"] {
+            assert!(prompt.contains(op), "缺少操作 {op}");
+        }
+        assert!(prompt.contains("应用0 / cs / lnk"));
+        assert!(prompt.contains("清理临时"));
+        assert!(!prompt.contains("应用200"));
+        assert!(prompt.contains("最多 200 条"));
+        assert!(prompt.contains("不要输出解释"));
+    }
+
+    #[test]
+    fn plan_system_prompt_handles_empty_context() {
+        let prompt = build_plan_system(&[], &[]);
+        assert!(prompt.contains("暂无索引应用"));
+        assert!(prompt.contains("（无）"));
+    }
 }

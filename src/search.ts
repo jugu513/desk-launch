@@ -24,7 +24,7 @@ export interface ResultItem {
   calc?: string;
   command?: CommandId;
   aiQuery?: string;
-  aiMode?: "summary" | "ask";
+  aiMode?: "summary" | "ask" | "plan";
   hwnd?: number;
   customName?: string;
   pinned?: boolean;
@@ -99,7 +99,7 @@ export interface AiPrefix {
   query: string;
 }
 
-/** 识别 AI 前缀：? 关键词 = 搜网页并总结；ai 问题 / 问 问题 = 直接问 AI。 */
+/** 识别 AI 智能增强前缀：? 关键词 = 搜网页并总结；ai 问题 / 问 问题 = 直接问 AI 智能增强。 */
 export function parseAiPrefix(input: string): AiPrefix | null {
   const s = input.trim();
   const m = /^(?:([?？])\s*|(ai|AI|问)\s+)([\s\S]+)$/.exec(s);
@@ -107,6 +107,20 @@ export function parseAiPrefix(input: string): AiPrefix | null {
   const term = m[3].trim();
   if (!term) return null;
   return { mode: m[2] ? "ask" : "summary", query: term };
+}
+
+export interface EnhancePrefix {
+  instruction: string;
+}
+
+/** 识别启动器操作 DSL 指令前缀：do 指令 / 做 指令 / 执行 指令。 */
+export function parseEnhancePrefix(input: string): EnhancePrefix | null {
+  const s = input.trim();
+  const m = /^(?:do|做|执行)\s+([\s\S]+)$/i.exec(s);
+  if (!m) return null;
+  const instruction = m[1].trim();
+  if (!instruction) return null;
+  return { instruction };
 }
 
 export interface WindowPrefix {
@@ -176,7 +190,7 @@ export function matchKeyword(input: string, keywords: Keyword[]): KeywordMatch |
 }
 
 export const COMMANDS: { id: CommandId; title: string; subtitle: string; icon: string }[] = [
-  { id: "settings", title: "打开设置", subtitle: "热键、搜索目录、关键词、AI、数据", icon: "gear" },
+  { id: "settings", title: "打开设置", subtitle: "热键、搜索目录、关键词、AI 智能增强、数据", icon: "gear" },
   { id: "rebuild", title: "重建索引", subtitle: "重新扫描开始菜单、桌面和搜索目录", icon: "refresh" },
   { id: "lock", title: "锁屏", subtitle: "锁定 Windows 屏幕", icon: "power" },
   { id: "sleep", title: "睡眠", subtitle: "让电脑进入睡眠", icon: "power" },
@@ -221,15 +235,29 @@ export function buildResults(input: BuildInput): ResultItem[] {
   }
 
   if (q) {
+    const enhance = parseEnhancePrefix(q);
+    if (enhance && input.aiEnabled !== false) {
+      items.push({
+        id: `ai:plan:${enhance.instruction}`,
+        kind: "ai",
+        title: `让 AI 智能增强执行「${enhance.instruction}」`,
+        subtitle: "生成操作计划，确认后执行",
+        badge: "AI 智能增强",
+        icon: "ai",
+        score: 9000,
+        aiQuery: enhance.instruction,
+        aiMode: "plan",
+      });
+    }
     const aiPrefix = parseAiPrefix(q);
     if (aiPrefix && input.aiEnabled !== false) {
       const isSummary = aiPrefix.mode === "summary";
       items.push({
         id: `ai:${aiPrefix.mode}:${aiPrefix.query}`,
         kind: "ai",
-        title: isSummary ? `搜网页并总结「${aiPrefix.query}」` : `问 AI「${aiPrefix.query}」`,
-        subtitle: isSummary ? "抓取搜索结果和网页正文，让 AI 归纳要点" : "直接问 AI，纯文本回答",
-        badge: "AI",
+        title: isSummary ? `搜网页并总结「${aiPrefix.query}」` : `问 AI 智能增强「${aiPrefix.query}」`,
+        subtitle: isSummary ? "抓取搜索结果和网页正文，让 AI 智能增强归纳要点" : "直接问 AI 智能增强，纯文本回答",
+        badge: "AI 智能增强",
         icon: "ai",
         score: 9000,
         aiQuery: aiPrefix.query,
@@ -253,8 +281,8 @@ export function buildResults(input: BuildInput): ResultItem[] {
           id: `ai:summary:${kw.term}`,
           kind: "ai",
           title: `搜网页并总结「${kw.term}」`,
-          subtitle: "抓取搜索结果和网页正文，让 AI 归纳要点",
-          badge: "AI",
+          subtitle: "抓取搜索结果和网页正文，让 AI 智能增强归纳要点",
+          badge: "AI 智能增强",
           icon: "ai",
           score: 4900,
           aiQuery: kw.term,

@@ -28,7 +28,7 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
           <button class="nav-item" data-tab="general">通用</button>
           <button class="nav-item" data-tab="search">搜索</button>
           <button class="nav-item" data-tab="keywords">关键词</button>
-          <button class="nav-item" data-tab="ai">AI</button>
+          <button class="nav-item" data-tab="ai">AI 智能增强</button>
           <button class="nav-item" data-tab="data">数据</button>
           <button class="nav-item" data-tab="about">关于</button>
         </nav>
@@ -117,18 +117,29 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
           <span class="muted-line">480 ~ 900</span>
         </div>
         <p class="panel-sub">在启动器里：<code>↑↓</code> 选择，<code>Enter</code> 打开，<code>Tab</code> 打开所在位置或复制链接，<code>Ctrl+D</code> 置顶 / 取消置顶，<code>Ctrl+Enter</code> 同 <code>Tab</code>。</p>
-        <p class="panel-sub">快捷前缀：<code>? 关键词</code> 搜网页并让 AI 总结，<code>ai 问题</code> 直接问 AI，<code>w 标题</code> 切换已打开的窗口。</p>
+        <p class="panel-sub">快捷前缀：<code>? 关键词</code> 搜网页并让 AI 智能增强总结，<code>ai 问题</code> 直接问 AI 智能增强，<code>do 指令</code>（也可 <code>做 指令</code>、<code>执行 指令</code>）让 AI 智能增强生成启动器操作计划，复核授权后回车确认执行，<code>w 标题</code> 切换已打开的窗口。</p>
       </div>`;
   }
 
   function renderAi(): void {
-    const ai = settings!.ai || { enabled: true, base_url: "", model: "", api_key: "" };
+    const ai = settings!.ai || { enabled: true, base_url: "", model: "", api_key: "", mode: "standard" };
+    const mode = ai.mode === "fast" || ai.mode === "precise" ? ai.mode : "standard";
     content.innerHTML = `
-      <header class="topbar"><div><h1>AI</h1><p class="sub">网页搜索总结与问答，纯文本对话</p></div>
-        <div class="toolbar"><button class="btn btn-primary" id="save-ai">保存 AI 设置</button></div></header>
+      <header class="topbar"><div><h1>AI 智能增强</h1><p class="sub">网页搜索总结、问答与启动器操作计划，纯文本对话</p></div>
+        <div class="toolbar"><button class="btn btn-primary" id="save-ai">保存 AI 智能增强设置</button></div></header>
       <div class="panel">
-        <label class="switch-row"><div><b>启用 AI</b><span>关闭后 <code>? 关键词</code> 和 <code>ai 问题</code> 不会出现</span></div>
+        <label class="switch-row"><div><b>启用 AI 智能增强</b><span>关闭后 <code>? 关键词</code>、<code>ai 问题</code> 和 <code>do 指令</code> 不会出现</span></div>
           <input type="checkbox" id="ai-enabled" ${ai.enabled ? "checked" : ""} /></label>
+      </div>
+      <div class="panel">
+        <h3>增强模式</h3>
+        <p class="panel-sub">生成启动器操作计划时的复核强度。</p>
+        <div class="seg" id="ai-mode-seg">
+          <button class="seg-btn ${mode === "fast" ? "on" : ""}" data-ai-mode="fast">快速</button>
+          <button class="seg-btn ${mode === "standard" ? "on" : ""}" data-ai-mode="standard">标准</button>
+          <button class="seg-btn ${mode === "precise" ? "on" : ""}" data-ai-mode="precise">精准</button>
+        </div>
+        <p class="panel-sub" style="margin-top:8px">快速 = 一轮完成；标准 = 生成后复核一轮（默认）；精准 = 多轮复核直到通过。</p>
       </div>
       <div class="panel">
         <h3>接口</h3>
@@ -138,11 +149,11 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
           <label>模型<input type="text" id="ai-model" placeholder="留空用内置：lite" value="${escapeHtml(ai.model)}" /></label>
           <label>密钥<input type="password" id="ai-key" placeholder="留空用内置密钥" value="${escapeHtml(ai.api_key)}" /></label>
         </div>
-        <p class="panel-sub">AI 只做纯文本对话，不读图片。密钥只存在本机 <code>settings.json</code>，备份和导出设置时会自动去掉密钥。网页搜索通过必应抓取搜索结果和网页正文，再交给 AI 归纳。</p>
+        <p class="panel-sub">AI 智能增强只做纯文本对话，不读图片。密钥只存在本机 <code>settings.json</code>，备份和导出设置时会自动去掉密钥。网页搜索通过必应抓取搜索结果和网页正文，再交给 AI 智能增强归纳。</p>
       </div>
       <div class="panel">
         <h3>怎么用</h3>
-        <p class="panel-sub">在启动器里输入 <code>? 关键词</code> 回车：抓取搜索结果和网页正文并总结要点；<code>ai 问题</code> 直接问 AI；<code>bd 关键词</code> 这类关键词搜索也会多出一条「搜网页并总结」。</p>
+        <p class="panel-sub">在启动器里输入 <code>? 关键词</code> 回车：抓取搜索结果和网页正文并总结要点；<code>ai 问题</code> 直接问 AI 智能增强；输入 <code>do 指令</code>（也可 <code>做 指令</code>、<code>执行 指令</code>）让 AI 智能增强生成启动器操作计划，复核授权后回车确认执行；<code>bd 关键词</code> 这类关键词搜索也会多出一条「搜网页并总结」。</p>
       </div>`;
   }
 
@@ -243,7 +254,7 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
           <button class="btn" id="clear-cache">清理 WebView 缓存</button>
           <button class="btn" id="clear-usage">清空使用记录</button>
         </div>
-        <p class="panel-sub">每天自动备份一次设置，保留最近 ${s.backup_keep} 份。备份和导出都在本机，不带 AI 密钥和任何账号信息。</p>
+        <p class="panel-sub">每天自动备份一次设置，保留最近 ${s.backup_keep} 份。备份和导出都在本机，不带 AI 智能增强密钥和任何账号信息。</p>
       </div>
       <div class="panel">
         <h3>修改数据文件夹</h3>
@@ -267,7 +278,7 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
         <div class="toolbar"><button class="btn" id="check-update">检查更新</button></div></header>
       <div class="panel">
         <h3>${APP_NAME}</h3>
-        <p class="panel-sub">按热键唤起的启动器：搜应用和文件（支持拼音首字母）、算算式、用关键词搜索网页、搜网页并让 AI 总结、切换窗口。绿色版，不装服务，不写注册表。</p>
+        <p class="panel-sub">按热键唤起的启动器：搜应用和文件（支持拼音首字母）、算算式、用关键词搜索网页、搜网页并让 AI 智能增强总结、do 指令生成操作计划、切换窗口。绿色版，不装服务，不写注册表。</p>
         <div class="update-result" id="update-result"></div>
       </div>
       <div class="panel">
@@ -368,6 +379,11 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
     const themeBtn = t.closest("button[data-theme]") as HTMLElement | null;
     if (themeBtn?.dataset.theme) {
       void save({ theme: themeBtn.dataset.theme as Settings["theme"] });
+      return;
+    }
+    const modeBtn = t.closest("button[data-ai-mode]") as HTMLElement | null;
+    if (modeBtn?.dataset.aiMode) {
+      content.querySelectorAll("#ai-mode-seg .seg-btn").forEach((el) => el.classList.toggle("on", el === modeBtn));
       return;
     }
     const folder = t.closest("button[data-folder]") as HTMLElement | null;
@@ -566,7 +582,9 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
       const base_url = (document.getElementById("ai-base") as HTMLInputElement)?.value.trim() || "";
       const model = (document.getElementById("ai-model") as HTMLInputElement)?.value.trim() || "";
       const api_key = (document.getElementById("ai-key") as HTMLInputElement)?.value.trim() || "";
-      void save({ ai: { enabled, base_url, model, api_key } }, "AI 设置已保存");
+      const modeBtn = content.querySelector("#ai-mode-seg .seg-btn.on") as HTMLElement | null;
+      const mode = modeBtn?.dataset.aiMode || "standard";
+      void save({ ai: { enabled, base_url, model, api_key, mode } }, "AI 智能增强设置已保存");
       return;
     }
     if (id === "save-launcher-width") {
@@ -602,7 +620,7 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
     if (t.id === "set-autostart") void save({ autostart: (t as HTMLInputElement).checked }, "已保存");
     if (t.id === "set-file-search") void save({ file_search: (t as HTMLInputElement).checked }, "已保存");
     if (t.id === "ai-enabled") {
-      const cur = settings!.ai || { enabled: true, base_url: "", model: "", api_key: "" };
+      const cur = settings!.ai || { enabled: true, base_url: "", model: "", api_key: "", mode: "standard" };
       void save({ ai: { ...cur, enabled: (t as HTMLInputElement).checked } }, "已保存");
     }
   });

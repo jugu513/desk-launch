@@ -1,6 +1,7 @@
 mod ai;
 mod calc;
 mod commands;
+mod dsl;
 mod filesearch;
 mod fileindex;
 mod index;
@@ -105,6 +106,8 @@ pub fn run() {
             commands::uninstall_app,
             commands::summarize_web,
             commands::ask_ai,
+            commands::ai_plan_launch,
+            commands::ai_apply_launch,
             commands::list_windows,
             commands::focus_window,
             commands::system_action,

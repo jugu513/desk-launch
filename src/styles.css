@@ -357,6 +357,46 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-si
 @keyframes ai-spin { to { transform: rotate(360deg); } }
 .ai-error { color: var(--danger); background: var(--danger-soft); border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.6; }
 .ai-text { font-size: 13.5px; line-height: 1.75; color: var(--text); white-space: pre-wrap; word-break: break-word; user-select: text; }
+.ai-plan {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+.ai-review {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+}
+.ai-review.ok { border-color: color-mix(in srgb, #5b9a5b 45%, var(--border)); background: color-mix(in srgb, #5b9a5b 12%, var(--panel)); }
+.ai-review.pending { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: var(--accent-soft); }
+.ai-review-tag {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 1px 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+.ai-review.ok .ai-review-tag { color: #3f7a3f; border-color: transparent; background: color-mix(in srgb, #5b9a5b 22%, var(--panel)); }
+.ai-review.pending .ai-review-tag { color: var(--accent-ink); border-color: transparent; background: var(--accent); }
+.ai-review-text { flex: 1; min-width: 0; color: var(--text); word-break: break-word; }
+.ai-mode-tag { font-size: 11.5px; color: var(--muted); }
 .ai-sources { display: flex; flex-direction: column; gap: 5px; margin-top: 2px; }
 .ai-sources-title { font-size: 11.5px; color: var(--muted); margin-bottom: 1px; }
 .ai-source {

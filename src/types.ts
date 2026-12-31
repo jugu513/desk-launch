@@ -11,6 +11,19 @@ export interface AiSettings {
   base_url: string;
   model: string;
   api_key: string;
+  mode: string;
+}
+
+export interface AiPlan {
+  mode: string;
+  plan: string;
+  review: string;
+  authorized: boolean;
+  rounds: number;
+}
+
+export interface AiApplyResult {
+  messages: string[];
 }
 
 export interface CustomCommand {

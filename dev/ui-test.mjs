@@ -185,32 +185,53 @@ try {
   await page.waitForFunction(() => document.querySelector(".result-title")?.textContent === "打开 https://github.com/jugu513/desk-launch");
   check(true, "识别 https 链接");
 
-  // ---------- 3.5 AI 搜索总结、问答、窗口切换 ----------
+  // ---------- 3.5 AI 智能增强：搜索总结、问答、操作计划、窗口切换 ----------
   await page.fill("#q", "? tauri 2");
   await page.waitForSelector('.result[data-kind="ai"]');
-  check(((await page.locator(".result-title").first().textContent()) || "").includes("搜网页并总结"), "? 前缀出现 AI 总结项");
+  check(((await page.locator(".result-title").first().textContent()) || "").includes("搜网页并总结"), "? 前缀出现 AI 智能增强总结项");
+  check(((await page.locator(".result-badge").first().textContent()) || "").includes("AI 智能增强"), "AI 总结项徽标为 AI 智能增强");
   await page.keyboard.press("Enter");
   await page.waitForSelector(".ai-panel .ai-text");
-  check(((await page.locator(".ai-text").textContent()) || "").includes("tauri 2"), "AI 总结显示结果");
-  check((await page.locator(".ai-source").count()) >= 1, "AI 总结列出参考来源");
+  check(((await page.locator(".ai-text").textContent()) || "").includes("tauri 2"), "AI 智能增强总结显示结果");
+  check((await page.locator(".ai-source").count()) >= 1, "AI 智能增强总结列出参考来源");
+  check(((await page.locator(".ai-badge").textContent()) || "").includes("AI 智能增强"), "AI 面板徽标为 AI 智能增强");
   await hideToast(page);
   await page.screenshot({ path: join(ROOT, "docs", "screenshots", "ai.png") });
   await page.keyboard.press("Enter");
   await page.waitForTimeout(150);
   st = await mockState(page);
-  check(st.copied.includes("tauri 2"), "AI 面板回车复制总结");
+  check(st.copied.includes("tauri 2"), "AI 智能增强面板回车复制总结");
   await page.keyboard.press("Escape");
   await page.waitForTimeout(100);
-  check((await page.locator(".ai-panel").count()) === 0, "Esc 关闭 AI 面板");
+  check((await page.locator(".ai-panel").count()) === 0, "Esc 关闭 AI 智能增强面板");
 
   await page.fill("#q", "ai 你好");
   await page.waitForSelector('.result[data-kind="ai"]');
-  check(((await page.locator(".result-title").first().textContent()) || "").includes("问 AI"), "ai 前缀出现问答项");
+  check(((await page.locator(".result-title").first().textContent()) || "").includes("问 AI 智能增强"), "ai 前缀出现问答项");
   await page.keyboard.press("Enter");
   await page.waitForSelector(".ai-panel .ai-text");
-  check(((await page.locator(".ai-text").textContent()) || "").includes("你好"), "AI 问答显示回答");
+  check(((await page.locator(".ai-text").textContent()) || "").includes("你好"), "AI 智能增强问答显示回答");
   await page.keyboard.press("Escape");
   await page.waitForTimeout(100);
+
+  await page.fill("#q", "do 打开设置");
+  await page.waitForSelector('.result[data-kind="ai"]');
+  check(((await page.locator(".result-title").first().textContent()) || "").includes("让 AI 智能增强执行「打开设置」"), "do 前缀出现操作计划项");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".ai-panel .ai-plan");
+  const planText = (await page.locator(".ai-plan").textContent()) || "";
+  check(planText.includes("settings"), "do 打开设置 生成含 settings 的计划");
+  check((await page.locator(".ai-review").count()) === 1, "计划面板显示复核区");
+  check(((await page.locator(".ai-review").textContent()) || "").includes("已授权"), "标准模式计划复核已授权");
+  check(((await page.locator(".ai-mode-tag").textContent()) || "").includes("标准"), "计划面板显示模式标签");
+  check(((await page.locator("#foot-hint").textContent()) || "").includes("Enter 确认执行"), "计划面板底部提示确认执行");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  st = await mockState(page);
+  const planOpen = st.opened[st.opened.length - 1];
+  check(!!planOpen && planOpen.kind === "settings", "确认执行计划打开设置");
+  check(((await page.locator("#app-toast").textContent()) || "").includes("已打开设置"), "执行计划后提示结果");
+  check(!!st.hidden_at, "执行计划后隐藏启动器");
 
   await page.fill("#q", "w 便签");
   await page.waitForSelector('.result[data-kind="window"]', { timeout: 3000 });
@@ -366,23 +387,36 @@ try {
   await hideToast(settings);
   await settings.screenshot({ path: join(ROOT, "docs", "screenshots", "settings.png") });
 
-  // AI 页
+  // AI 智能增强页
   await settings.click('.nav-item[data-tab="ai"]');
   await settings.waitForSelector("#ai-base");
+  check(((await settings.locator('.nav-item[data-tab="ai"]').textContent()) || "").includes("AI 智能增强"), "设置导航为 AI 智能增强");
+  check(((await settings.locator(".topbar h1").textContent()) || "").includes("AI 智能增强"), "设置页标题为 AI 智能增强");
+  check((await settings.locator("#ai-mode-seg .seg-btn").count()) === 3, "AI 智能增强有三档模式");
+  await settings.click('[data-ai-mode="precise"]');
+  await settings.click("#save-ai");
+  await settings.waitForTimeout(250);
+  st = await mockState(settings);
+  check(st.settings.ai.mode === "precise", "保存精准模式到 localStorage");
+  await settings.click('[data-ai-mode="standard"]');
+  await settings.click("#save-ai");
+  await settings.waitForTimeout(250);
+  st = await mockState(settings);
+  check(st.settings.ai.mode === "standard", "切回标准模式并保存");
   await settings.fill("#ai-base", "https://example.com/v1");
   await settings.fill("#ai-model", "my-model");
   await settings.fill("#ai-key", "sk-test");
   await settings.click("#save-ai");
   await settings.waitForTimeout(250);
   st = await mockState(settings);
-  check(st.settings.ai.model === "my-model" && st.settings.ai.api_key === "sk-test", "保存 AI 接口与密钥");
+  check(st.settings.ai.model === "my-model" && st.settings.ai.api_key === "sk-test", "保存 AI 智能增强接口与密钥");
   await settings.fill("#ai-base", "");
   await settings.fill("#ai-model", "");
   await settings.fill("#ai-key", "");
   await settings.click("#save-ai");
   await settings.waitForTimeout(250);
   st = await mockState(settings);
-  check(st.settings.ai.model === "" && st.settings.ai.api_key === "", "AI 设置可清空回内置");
+  check(st.settings.ai.model === "" && st.settings.ai.api_key === "", "AI 智能增强设置可清空回内置");
 
   // 数据页
   await settings.click('.nav-item[data-tab="data"]');

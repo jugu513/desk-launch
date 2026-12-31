@@ -287,16 +287,17 @@ impl Store {
         if !s.ai.base_url.is_empty()
             && !(s.ai.base_url.starts_with("http://") || s.ai.base_url.starts_with("https://"))
         {
-            return Err("AI 接口地址要以 http:// 或 https:// 开头".into());
+            return Err("AI 智能增强接口地址要以 http:// 或 https:// 开头".into());
         }
         s.ai.model = s.ai.model.trim().to_string();
         if s.ai.model.chars().count() > 60 {
-            return Err("AI 模型名太长，最多 60 个字符".into());
+            return Err("AI 智能增强模型名太长，最多 60 个字符".into());
         }
         s.ai.api_key = s.ai.api_key.trim().to_string();
         if s.ai.api_key.chars().count() > 200 {
-            return Err("AI 密钥太长".into());
+            return Err("AI 智能增强密钥太长".into());
         }
+        s.ai.mode = crate::ai::valid_mode(&s.ai.mode);
         s.launcher_width = s.launcher_width.clamp(480, 900);
         let mut cmds: Vec<CustomCommand> = Vec::new();
         for raw in s.custom_commands {
@@ -596,6 +597,14 @@ mod tests {
         }];
         let saved2 = store.update_settings(ok).unwrap();
         assert_eq!(saved2.keywords[0].key, "zh");
+
+        // 增强模式：合法值保留，非法值回退 standard
+        let mut m = saved2.clone();
+        m.ai.mode = "precise".into();
+        assert_eq!(store.update_settings(m).unwrap().ai.mode, "precise");
+        let mut m2 = saved2.clone();
+        m2.ai.mode = "weird".into();
+        assert_eq!(store.update_settings(m2).unwrap().ai.mode, "standard");
     }
 
     #[test]
@@ -604,6 +613,8 @@ mod tests {
         let mut s = store.settings.clone();
         s.backup_keep = 2;
         s.theme = "dark".into();
+        s.ai.mode = "precise".into();
+        s.ai.api_key = "sk-secret".into();
         s.keywords = vec![Keyword {
             key: "zh".into(),
             name: "知乎".into(),
@@ -623,10 +634,20 @@ mod tests {
 
         let export = dir.path().join("export.zip");
         store.export_zip(&export).unwrap();
+        // 导出不带密钥，但保留增强模式
+        let mut archive = zip::ZipArchive::new(fs::File::open(&export).unwrap()).unwrap();
+        let mut raw = String::new();
+        archive.by_name("settings.json").unwrap().read_to_string(&mut raw).unwrap();
+        assert!(!raw.contains("sk-secret"));
+        let exported: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(exported["ai"]["mode"], "precise");
         let dir2 = tempdir().unwrap();
         let mut store2 = Store::load_at(dir2.path().to_path_buf(), Some(dir2.path().to_path_buf()));
+        store2.settings.ai.api_key = "sk-local".into();
         let imported = store2.import_zip(&export).unwrap();
         assert_eq!(imported.theme, "dark");
+        assert_eq!(imported.ai.mode, "precise");
+        assert_eq!(imported.ai.api_key, "sk-local");
         assert_eq!(imported.keywords.len(), 1);
         assert_eq!(imported.keywords[0].key, "zh");
         // 导入不改本机数据目录

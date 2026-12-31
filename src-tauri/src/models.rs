@@ -15,6 +15,9 @@ fn default_hotkey() -> String {
 fn default_backup_keep() -> u32 {
     10
 }
+fn default_ai_mode() -> String {
+    "standard".into()
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Keyword {
@@ -44,7 +47,7 @@ pub fn default_keywords() -> Vec<Keyword> {
     ]
 }
 
-/// AI 设置：默认用内置免费模型（讯飞星火 lite），接口地址 / 模型 / 密钥留空就用内置。
+/// AI 智能增强设置：默认用内置免费模型（讯飞星火 lite），接口地址 / 模型 / 密钥留空就用内置。
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct AiSettings {
     #[serde(default = "default_true")]
@@ -55,6 +58,9 @@ pub struct AiSettings {
     pub model: String,
     #[serde(default)]
     pub api_key: String,
+    /// 增强模式：fast / standard / precise
+    #[serde(default = "default_ai_mode")]
+    pub mode: String,
 }
 
 impl Default for AiSettings {
@@ -64,8 +70,24 @@ impl Default for AiSettings {
             base_url: String::new(),
             model: String::new(),
             api_key: String::new(),
+            mode: default_ai_mode(),
         }
     }
+}
+
+/// AI 智能增强生成的启动器操作计划。
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct AiPlan {
+    pub mode: String,
+    pub plan: String,
+    pub review: String,
+    pub authorized: bool,
+    pub rounds: u32,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct AiApplyResult {
+    pub messages: Vec<String>,
 }
 
 /// 自定义命令：在启动器里按名字搜到，回车用系统命令运行。
