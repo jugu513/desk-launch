@@ -1,1 +1,1 @@
-3f08e46dd02385f569f9d8ce36eacde09cbcef1860a9c97828121c228136e6e4  DeskLaunch_0.1.0_win64_portable.zip
+2093f06d65ae66871e77c4dc8717da7f62d0d182d7f2f19f4b1cc77cb47f8bab  DeskLaunch_0.1.0_win64_portable.zip
