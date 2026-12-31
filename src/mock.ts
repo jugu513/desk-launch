@@ -11,6 +11,7 @@ interface MockState {
   opened: { kind: string; target: string; at: string }[];
   copied: string;
   hidden_at: string;
+  usage: T.UsageFile;
 }
 
 const listeners = new Map<string, Set<(p: any) => void>>();
@@ -41,36 +42,42 @@ function nowIso(): string {
 }
 
 const MOCK_INDEX: T.IndexEntry[] = [
-  { name: "微信", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\微信.lnk", kind: "lnk", source: "开始菜单" },
-  { name: "企业微信", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\企业微信.lnk", kind: "lnk", source: "开始菜单" },
-  { name: "便签贴", path: "C:\\Users\\me\\Desktop\\便签贴.lnk", kind: "lnk", source: "桌面" },
-  { name: "桌面日程", path: "C:\\Users\\me\\Desktop\\桌面日程.lnk", kind: "lnk", source: "桌面" },
-  { name: "文件资源管理器", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\系统工具\\文件资源管理器.lnk", kind: "lnk", source: "开始菜单" },
-  { name: "记事本", path: "C:\\Windows\\System32\\notepad.exe", kind: "exe", source: "开始菜单" },
-  { name: "计算器", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\计算器.lnk", kind: "lnk", source: "开始菜单" },
-  { name: "画图", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\画图.lnk", kind: "lnk", source: "开始菜单" },
-  { name: "命令提示符", path: "C:\\Windows\\System32\\cmd.exe", kind: "exe", source: "开始菜单" },
-  { name: "Google Chrome", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Google Chrome.lnk", kind: "lnk", source: "开始菜单" },
-  { name: "Visual Studio Code", path: "C:\\Users\\me\\Desktop\\Visual Studio Code.lnk", kind: "lnk", source: "桌面" },
-  { name: "网易云音乐", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\网易云音乐.lnk", kind: "lnk", source: "开始菜单" },
-  { name: "哔哩哔哩", path: "C:\\Users\\me\\Desktop\\哔哩哔哩.url", kind: "url", source: "桌面" },
-  { name: "腾讯会议", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\腾讯会议.lnk", kind: "lnk", source: "开始菜单" },
-  { name: "截图工具", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\截图工具.lnk", kind: "lnk", source: "开始菜单" },
-  { name: "设置", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\设置.lnk", kind: "lnk", source: "开始菜单" },
+  { name: "微信", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\微信.lnk", kind: "lnk", source: "开始菜单", initials: "wx" },
+  { name: "企业微信", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\企业微信.lnk", kind: "lnk", source: "开始菜单", initials: "qywx" },
+  { name: "便签贴", path: "C:\\Users\\me\\Desktop\\便签贴.lnk", kind: "lnk", source: "桌面", initials: "bqt" },
+  { name: "桌面日程", path: "C:\\Users\\me\\Desktop\\桌面日程.lnk", kind: "lnk", source: "桌面", initials: "zmrc" },
+  { name: "文件资源管理器", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\系统工具\\文件资源管理器.lnk", kind: "lnk", source: "开始菜单", initials: "wjzyglq" },
+  { name: "记事本", path: "C:\\Windows\\System32\\notepad.exe", kind: "exe", source: "开始菜单", initials: "jsb" },
+  { name: "计算器", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\计算器.lnk", kind: "lnk", source: "开始菜单", initials: "jsq" },
+  { name: "画图", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\画图.lnk", kind: "lnk", source: "开始菜单", initials: "ht" },
+  { name: "命令提示符", path: "C:\\Windows\\System32\\cmd.exe", kind: "exe", source: "开始菜单", initials: "mltsf" },
+  { name: "Google Chrome", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Google Chrome.lnk", kind: "lnk", source: "开始菜单", initials: "googlechrome" },
+  { name: "Visual Studio Code", path: "C:\\Users\\me\\Desktop\\Visual Studio Code.lnk", kind: "lnk", source: "桌面", initials: "visualstudiocode" },
+  { name: "网易云音乐", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\网易云音乐.lnk", kind: "lnk", source: "开始菜单", initials: "wyyyy" },
+  { name: "哔哩哔哩", path: "C:\\Users\\me\\Desktop\\哔哩哔哩.url", kind: "url", source: "桌面", initials: "blbl" },
+  { name: "腾讯会议", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\腾讯会议.lnk", kind: "lnk", source: "开始菜单", initials: "txhy" },
+  { name: "截图工具", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\截图工具.lnk", kind: "lnk", source: "开始菜单", initials: "jtgj" },
+  { name: "设置", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\设置.lnk", kind: "lnk", source: "开始菜单", initials: "sz" },
 ];
 
 const MOCK_FILES: T.FileHit[] = [
-  { name: "2026-12-周报.xlsx", path: "C:\\Users\\me\\Documents\\周报\\2026-12-周报.xlsx", is_dir: false, parent: "C:\\Users\\me\\Documents\\周报" },
-  { name: "2026-11-周报.xlsx", path: "C:\\Users\\me\\Documents\\周报\\2026-11-周报.xlsx", is_dir: false, parent: "C:\\Users\\me\\Documents\\周报" },
-  { name: "周报", path: "C:\\Users\\me\\Documents\\周报", is_dir: true, parent: "C:\\Users\\me\\Documents" },
-  { name: "租房合同.pdf", path: "C:\\Users\\me\\Documents\\合同\\租房合同.pdf", is_dir: false, parent: "C:\\Users\\me\\Documents\\合同" },
-  { name: "读书笔记.md", path: "C:\\Users\\me\\Documents\\读书笔记.md", is_dir: false, parent: "C:\\Users\\me\\Documents" },
-  { name: "会议纪要.docx", path: "C:\\Users\\me\\Desktop\\会议纪要.docx", is_dir: false, parent: "C:\\Users\\me\\Desktop" },
-  { name: "项目资料", path: "C:\\Users\\me\\Desktop\\项目资料", is_dir: true, parent: "C:\\Users\\me\\Desktop" },
-  { name: "setup.exe", path: "C:\\Users\\me\\Downloads\\setup.exe", is_dir: false, parent: "C:\\Users\\me\\Downloads" },
-  { name: "发票-2026-12.pdf", path: "C:\\Users\\me\\Downloads\\发票-2026-12.pdf", is_dir: false, parent: "C:\\Users\\me\\Downloads" },
-  { name: "发票-2026-11.pdf", path: "C:\\Users\\me\\Downloads\\发票-2026-11.pdf", is_dir: false, parent: "C:\\Users\\me\\Downloads" },
-  { name: "照片备份", path: "C:\\Users\\me\\Downloads\\照片备份", is_dir: true, parent: "C:\\Users\\me\\Downloads" },
+  { name: "2026-12-周报.xlsx", path: "C:\\Users\\me\\Documents\\周报\\2026-12-周报.xlsx", is_dir: false, parent: "C:\\Users\\me\\Documents\\周报", initials: "202612zbxlsx" },
+  { name: "2026-11-周报.xlsx", path: "C:\\Users\\me\\Documents\\周报\\2026-11-周报.xlsx", is_dir: false, parent: "C:\\Users\\me\\Documents\\周报", initials: "202611zbxlsx" },
+  { name: "周报", path: "C:\\Users\\me\\Documents\\周报", is_dir: true, parent: "C:\\Users\\me\\Documents", initials: "zb" },
+  { name: "租房合同.pdf", path: "C:\\Users\\me\\Documents\\合同\\租房合同.pdf", is_dir: false, parent: "C:\\Users\\me\\Documents\\合同", initials: "zfhtpdf" },
+  { name: "读书笔记.md", path: "C:\\Users\\me\\Documents\\读书笔记.md", is_dir: false, parent: "C:\\Users\\me\\Documents", initials: "dsbjmd" },
+  { name: "会议纪要.docx", path: "C:\\Users\\me\\Desktop\\会议纪要.docx", is_dir: false, parent: "C:\\Users\\me\\Desktop", initials: "hyjydocx" },
+  { name: "项目资料", path: "C:\\Users\\me\\Desktop\\项目资料", is_dir: true, parent: "C:\\Users\\me\\Desktop", initials: "xmzl" },
+  { name: "setup.exe", path: "C:\\Users\\me\\Downloads\\setup.exe", is_dir: false, parent: "C:\\Users\\me\\Downloads", initials: "setupexe" },
+  { name: "发票-2026-12.pdf", path: "C:\\Users\\me\\Downloads\\发票-2026-12.pdf", is_dir: false, parent: "C:\\Users\\me\\Downloads", initials: "fp202612pdf" },
+  { name: "发票-2026-11.pdf", path: "C:\\Users\\me\\Downloads\\发票-2026-11.pdf", is_dir: false, parent: "C:\\Users\\me\\Downloads", initials: "fp202611pdf" },
+  { name: "照片备份", path: "C:\\Users\\me\\Downloads\\照片备份", is_dir: true, parent: "C:\\Users\\me\\Downloads", initials: "zppf" },
+];
+
+const MOCK_WINDOWS: T.WindowHit[] = [
+  { title: "便签贴 - 管理", hwnd: 1001 },
+  { title: "desk-launch - Visual Studio Code", hwnd: 1002 },
+  { title: "Tauri 2.0 | Tauri - Google Chrome", hwnd: 1003 },
 ];
 
 function defaultSettings(): T.Settings {
@@ -89,6 +96,10 @@ function defaultSettings(): T.Settings {
     data_dir: "",
     backup_keep: 10,
     last_backup: null,
+    ai: { enabled: true, base_url: "", model: "", api_key: "" },
+    launcher_width: 680,
+    custom_commands: [],
+    pinned: [],
   };
 }
 
@@ -99,6 +110,7 @@ function seed(): MockState {
     opened: [],
     copied: "",
     hidden_at: "",
+    usage: { items: {} },
   };
 }
 
@@ -108,7 +120,9 @@ function load(): MockState {
     if (raw) {
       const parsed = JSON.parse(raw) as MockState;
       parsed.settings = { ...defaultSettings(), ...parsed.settings };
+      parsed.settings.ai = { ...defaultSettings().ai, ...(parsed.settings.ai || {}) };
       parsed.opened = parsed.opened || [];
+      parsed.usage = parsed.usage || { items: {} };
       return parsed;
     }
   } catch {
@@ -166,6 +180,18 @@ function validateSettings(s: T.Settings): T.Settings {
     kws.push({ key, name, url });
   }
   out.keywords = kws;
+  const ai = out.ai || { enabled: true, base_url: "", model: "", api_key: "" };
+  out.ai = {
+    enabled: ai.enabled !== false,
+    base_url: String(ai.base_url || "").trim(),
+    model: String(ai.model || "").trim(),
+    api_key: String(ai.api_key || "").trim(),
+  };
+  out.launcher_width = Math.min(900, Math.max(480, Number(out.launcher_width) || 680));
+  out.pinned = Array.from(new Set((out.pinned || []).map((p) => String(p || "").trim()).filter(Boolean)));
+  out.custom_commands = (out.custom_commands || [])
+    .map((c) => ({ name: String(c.name || "").trim(), command: String(c.command || "").trim() }))
+    .filter((c) => c.name || c.command);
   return out;
 }
 
@@ -180,6 +206,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
         paths: mockPaths(),
         version: "0.1.0",
         hotkey_errors: hotkeyErrors(s.settings.hotkey),
+        usage: s.usage || { items: {} },
       } satisfies T.Bootstrap;
     case "get_index":
       return { version: 1, updated_at: s.index_updated_at, entries: MOCK_INDEX } satisfies T.IndexFile;
@@ -198,12 +225,61 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       if (!s.settings.file_search) return [];
       const q = String(args.query || "").trim();
       if (!q) return [];
-      return MOCK_FILES.map((f) => ({ f, score: scoreName(f.name, q) }))
+      return MOCK_FILES.map((f) => ({ f, score: scoreName(f.name, q, f.initials || "") }))
         .filter((x) => x.score > 0)
         .sort((a, b) => b.score - a.score || a.f.name.length - b.f.name.length)
         .slice(0, 30)
         .map((x) => x.f);
     }
+    case "summarize_web": {
+      if (!s.settings.ai.enabled) throw new Error("AI 功能未开启，请到 设置 → AI 打开");
+      const query = String(args.query || "").trim();
+      if (!query) throw new Error("要总结什么？在 ? 后面输入关键词");
+      return {
+        query,
+        summary: `（浏览器预览）这里是「${query}」的网页搜索结果总结：\n1. 要点一：抓取搜索结果和网页正文后归纳。\n2. 要点二：真实运行时由 AI 接口返回，纯文本、不读图。\n3. 要点三：下面列出参考来源，点一下用浏览器打开。`,
+        sources: [
+          { title: `${query} - 搜索结果`, url: `https://cn.bing.com/search?q=${encodeURIComponent(query)}`, snippet: "在必应里查看全部结果" },
+          { title: "示例来源", url: "https://example.com/", snippet: "示例网页摘要" },
+        ],
+        ai_builtin: true,
+        model: s.settings.ai.model || "lite",
+      } satisfies T.SummaryResult;
+    }
+    case "ask_ai": {
+      if (!s.settings.ai.enabled) throw new Error("AI 功能未开启，请到 设置 → AI 打开");
+      const q = String(args.question || "").trim();
+      if (!q) throw new Error("要问什么？在 ai 后面输入问题");
+      return `（浏览器预览）AI 对「${q}」的回答：这是纯文本对话的示例回复。`;
+    }
+    case "list_windows":
+      return MOCK_WINDOWS;
+    case "focus_window":
+      recordOpen(s, "window", String(args.hwnd));
+      return null;
+    case "system_action":
+      recordOpen(s, "system", String(args.action));
+      return null;
+    case "run_custom_command":
+      recordOpen(s, "custom", String(args.name));
+      return null;
+    case "record_usage": {
+      const key = String(args.key || "").trim();
+      if (key) {
+        const cur = s.usage.items[key] || { count: 0, last: "" };
+        cur.count += 1;
+        cur.last = nowIso();
+        s.usage.items[key] = cur;
+        save(s);
+      }
+      return s.usage;
+    }
+    case "get_usage":
+      return s.usage;
+    case "clear_usage":
+      s.usage = { items: {} };
+      save(s);
+      return s.usage;
     case "calc": {
       const r = evalExpression(String(args.expr || ""));
       return r ? ({ value: r.value, display: r.display } satisfies T.CalcResult) : null;

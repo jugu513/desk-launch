@@ -39,6 +39,15 @@ export const api = {
   hideLauncher: () => call<void>("hide_launcher"),
   quitApp: () => call<void>("quit_app"),
   uninstallApp: (deleteData: boolean) => call<void>("uninstall_app", { deleteData }),
+  summarizeWeb: (query: string) => call<T.SummaryResult>("summarize_web", { query }),
+  askAi: (question: string) => call<string>("ask_ai", { question }),
+  listWindows: () => call<T.WindowHit[]>("list_windows"),
+  focusWindow: (hwnd: number) => call<void>("focus_window", { hwnd }),
+  systemAction: (action: string) => call<void>("system_action", { action }),
+  runCustomCommand: (name: string) => call<void>("run_custom_command", { name }),
+  recordUsage: (key: string) => call<T.UsageFile>("record_usage", { key }),
+  getUsage: () => call<T.UsageFile>("get_usage"),
+  clearUsage: () => call<T.UsageFile>("clear_usage"),
   async pickImportPath(): Promise<string | null> {
     if (!isTauri) return null;
     const picked = await openDialog({ multiple: false, title: "导入设置（.zip）", filters: [{ name: "zip", extensions: ["zip"] }] });

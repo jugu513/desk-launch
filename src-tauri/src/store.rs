@@ -150,6 +150,7 @@ pub struct Store {
     pub root_dir: PathBuf,
     pub data_dir: PathBuf,
     pub settings: Settings,
+    pub usage: UsageFile,
 }
 
 impl Store {
@@ -179,11 +180,62 @@ impl Store {
         });
         let _ = fs::create_dir_all(&data_dir);
         let _ = fs::create_dir_all(data_dir.join("backups"));
+        let usage = read_json::<UsageFile>(&data_dir.join("usage.json")).unwrap_or_default();
         Store {
             root_dir,
             data_dir,
             settings,
+            usage,
         }
+    }
+
+    pub fn usage_path(&self) -> PathBuf {
+        self.data_dir.join("usage.json")
+    }
+
+    /// 记录一次打开，用于按使用频率排序（frecency）。
+    pub fn record_usage(&mut self, key: &str) -> Result<UsageFile, String> {
+        let k = key.trim();
+        if k.is_empty() {
+            return Ok(self.usage.clone());
+        }
+        let item = self.usage.items.entry(k.to_string()).or_insert(UsageItem {
+            count: 0,
+            last: String::new(),
+        });
+        item.count = item.count.saturating_add(1);
+        item.last = now_str();
+        // 只保留最近 300 条，避免文件越来越大
+        if self.usage.items.len() > 300 {
+            let mut keys: Vec<(String, String)> = self
+                .usage
+                .items
+                .iter()
+                .map(|(k, v)| (k.clone(), v.last.clone()))
+                .collect();
+            keys.sort_by(|a, b| b.1.cmp(&a.1));
+            let drop_keys: Vec<String> = keys.into_iter().skip(300).map(|(k, _)| k).collect();
+            for dk in drop_keys {
+                self.usage.items.remove(&dk);
+            }
+        }
+        let data = serde_json::to_vec_pretty(&self.usage).map_err(|e| format!("序列化失败: {e}"))?;
+        write_atomic(&self.usage_path(), &data)?;
+        Ok(self.usage.clone())
+    }
+
+    pub fn clear_usage(&mut self) -> Result<UsageFile, String> {
+        self.usage = UsageFile::default();
+        let data = serde_json::to_vec_pretty(&self.usage).map_err(|e| format!("序列化失败: {e}"))?;
+        write_atomic(&self.usage_path(), &data)?;
+        Ok(self.usage.clone())
+    }
+
+    /// 导出 / 备份用的设置副本：不带 AI 密钥。
+    pub fn masked_settings(&self) -> Settings {
+        let mut s = self.settings.clone();
+        s.ai.api_key.clear();
+        s
     }
 
     pub fn backups_dir(&self) -> PathBuf {
@@ -231,6 +283,64 @@ impl Store {
         }
         s.search_dirs = dirs;
         s.keywords = sanitize_keywords(s.keywords)?;
+        s.ai.base_url = s.ai.base_url.trim().trim_end_matches('/').to_string();
+        if !s.ai.base_url.is_empty()
+            && !(s.ai.base_url.starts_with("http://") || s.ai.base_url.starts_with("https://"))
+        {
+            return Err("AI 接口地址要以 http:// 或 https:// 开头".into());
+        }
+        s.ai.model = s.ai.model.trim().to_string();
+        if s.ai.model.chars().count() > 60 {
+            return Err("AI 模型名太长，最多 60 个字符".into());
+        }
+        s.ai.api_key = s.ai.api_key.trim().to_string();
+        if s.ai.api_key.chars().count() > 200 {
+            return Err("AI 密钥太长".into());
+        }
+        s.launcher_width = s.launcher_width.clamp(480, 900);
+        let mut cmds: Vec<CustomCommand> = Vec::new();
+        for raw in s.custom_commands {
+            let name = raw.name.trim().to_string();
+            let command = raw.command.trim().to_string();
+            if name.is_empty() && command.is_empty() {
+                continue;
+            }
+            if name.is_empty() {
+                return Err("自定义命令要填名称".into());
+            }
+            if command.is_empty() {
+                return Err(format!("自定义命令「{name}」要填要执行的命令"));
+            }
+            if name.chars().count() > 30 {
+                return Err(format!("自定义命令名称「{name}」太长，最多 30 个字符"));
+            }
+            if command.chars().count() > 500 {
+                return Err(format!("自定义命令「{name}」的命令太长"));
+            }
+            if cmds.iter().any(|x| x.name.eq_ignore_ascii_case(&name)) {
+                continue;
+            }
+            if cmds.len() >= 30 {
+                return Err("自定义命令最多 30 个".into());
+            }
+            cmds.push(CustomCommand { name, command });
+        }
+        s.custom_commands = cmds;
+        let mut pinned: Vec<String> = Vec::new();
+        for raw in s.pinned {
+            let t = raw.trim().to_string();
+            if t.is_empty() {
+                continue;
+            }
+            if pinned.iter().any(|x| x.eq_ignore_ascii_case(&t)) {
+                continue;
+            }
+            if pinned.len() >= 100 {
+                return Err("置顶项最多 100 个".into());
+            }
+            pinned.push(t);
+        }
+        s.pinned = pinned;
         self.settings = s;
         self.save_settings_file()?;
         Ok(self.settings.clone())
@@ -253,7 +363,7 @@ impl Store {
         if target != self.root_dir && !is_dir_empty(&target) {
             return Err("目标文件夹不是空的，请选一个空文件夹".into());
         }
-        for name in ["index.json", "backups"] {
+        for name in ["index.json", "files.json", "usage.json", "backups"] {
             move_path(&self.data_dir.join(name), &target.join(name))?;
         }
         self.data_dir = target.clone();
@@ -294,7 +404,7 @@ impl Store {
         {
             let file = fs::File::create(&tmp).map_err(|e| format!("创建备份失败: {e}"))?;
             let mut zw = zip::ZipWriter::new(file);
-            let settings_value = serde_json::to_value(&self.settings).map_err(|e| format!("序列化失败: {e}"))?;
+            let settings_value = serde_json::to_value(self.masked_settings()).map_err(|e| format!("序列化失败: {e}"))?;
             Self::zip_add_json(&mut zw, "settings.json", &settings_value)?;
             Self::zip_add_json(&mut zw, "manifest.json", &self.manifest())?;
             zw.finish().map_err(|e| format!("打包失败: {e}"))?;
@@ -359,7 +469,7 @@ impl Store {
         {
             let file = fs::File::create(&tmp).map_err(|e| format!("创建导出文件失败: {e}"))?;
             let mut zw = zip::ZipWriter::new(file);
-            let settings_value = serde_json::to_value(&self.settings).map_err(|e| format!("序列化失败: {e}"))?;
+            let settings_value = serde_json::to_value(self.masked_settings()).map_err(|e| format!("序列化失败: {e}"))?;
             Self::zip_add_json(&mut zw, "settings.json", &settings_value)?;
             Self::zip_add_json(&mut zw, "manifest.json", &self.manifest())?;
             zw.finish().map_err(|e| format!("打包失败: {e}"))?;
@@ -379,7 +489,11 @@ impl Store {
             }
             f.read_to_string(&mut raw).map_err(|e| format!("读取失败: {e}"))?;
         }
-        let imported: Settings = serde_json::from_str(&raw).map_err(|e| format!("settings.json 格式不对: {e}"))?;
+        let mut imported: Settings = serde_json::from_str(&raw).map_err(|e| format!("settings.json 格式不对: {e}"))?;
+        // 导出的 zip 不带 AI 密钥；导入时留空就沿用本机已填的密钥
+        if imported.ai.api_key.trim().is_empty() {
+            imported.ai.api_key = self.settings.ai.api_key.clone();
+        }
         self.update_settings(imported)
     }
 

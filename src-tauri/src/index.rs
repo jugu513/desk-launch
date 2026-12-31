@@ -42,10 +42,11 @@ fn walk(dir: &Path, source: &str, depth: usize, out: &mut Vec<IndexEntry>) {
                 continue;
             }
             out.push(IndexEntry {
-                name: stem,
+                name: stem.clone(),
                 path: path.to_string_lossy().to_string(),
                 kind,
                 source: source.to_string(),
+                initials: crate::names::initials_of(&stem),
             });
         }
     }
@@ -241,6 +242,7 @@ mod tests {
             path: "C:\\x\\微信.lnk".into(),
             kind: "lnk".into(),
             source: "开始菜单".into(),
+            initials: "wx".into(),
         }];
         let file = save_cache(dir.path(), &entries).unwrap();
         assert_eq!(file.entries.len(), 1);

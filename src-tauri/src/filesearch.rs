@@ -135,6 +135,7 @@ pub fn search(roots: &[PathBuf], query: &str, opts: &SearchOptions) -> Vec<FileH
                         score,
                         FileHit {
                             parent: dir_name(&path),
+                            initials: crate::names::initials_of(&name),
                             name: name.clone(),
                             path: path.to_string_lossy().to_string(),
                             is_dir: true,
@@ -153,6 +154,7 @@ pub fn search(roots: &[PathBuf], query: &str, opts: &SearchOptions) -> Vec<FileH
                         score,
                         FileHit {
                             parent: dir_name(&path),
+                            initials: crate::names::initials_of(&name),
                             name,
                             path: path.to_string_lossy().to_string(),
                             is_dir: false,

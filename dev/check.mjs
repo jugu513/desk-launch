@@ -50,6 +50,11 @@ const files = [
   "src-tauri/src/calc.rs",
   "src-tauri/src/index.rs",
   "src-tauri/src/filesearch.rs",
+  "src-tauri/src/fileindex.rs",
+  "src-tauri/src/ai.rs",
+  "src-tauri/src/web.rs",
+  "src-tauri/src/names.rs",
+  "src-tauri/src/winutil.rs",
   "src-tauri/src/store.rs",
   "src-tauri/src/commands.rs",
   "src-tauri/src/windows.rs",
@@ -68,6 +73,7 @@ const files = [
   "docs/FAQ.md",
   "docs/screenshots/launcher.png",
   "docs/screenshots/calculator.png",
+  "docs/screenshots/ai.png",
   "docs/screenshots/settings.png",
   "assets/support-wechat.png",
   "assets/support-alipay.jpg",
@@ -108,9 +114,13 @@ for (const f of ["README.md", "README.en.md", "docs/FAQ.md"]) {
   check(!/程序副本|备份程序本体|LOCALAPPDATA.*Programs|Programs\\快捷启动|Programs\/快捷启动/.test(t), `${f} 不提程序副本`);
 }
 
-// 项目不用 AI，文档里不该出现 AI 功能字样
-check(!/AI 对话|内置模型|星火/.test(readme), "README 不写 AI 功能");
-check(!/AI 对话|内置模型|星火/.test(read("docs/FAQ.md")), "FAQ 不写 AI 功能");
+// AI：内置星火免费模型，纯文本；文档写明用法与限制
+check(readme.includes("AI") && readme.includes("星火"), "README 写明 AI 功能");
+check(read("docs/FAQ.md").includes("AI"), "FAQ 有 AI 说明");
+const aiRs = read("src-tauri/src/ai.rs");
+check(aiRs.includes("spark-api-open.xf-yun.com"), "AI 内置接口是星火");
+check(aiRs.includes("BUILTIN_KEY_BYTES"), "AI 内置密钥存在");
+check(!/支持作者|赞助|捐赠/.test(read("docs/FAQ.md")), "FAQ 不出现「支持作者 / 赞助 / 捐赠」");
 
 // 计算器不用 eval
 const calcRs = read("src-tauri/src/calc.rs");

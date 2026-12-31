@@ -1,10 +1,12 @@
 # DeskLaunch
 
-A hotkey launcher for Windows: search apps and files, evaluate expressions, and search the web with keywords. Portable exe, no installer.
+A hotkey launcher for Windows: search apps and files, evaluate expressions, search the web with keywords, and let AI summarize web results. Portable exe, no installer.
 
 ![Launcher](docs/screenshots/launcher.png)
 
 ![Calculator](docs/screenshots/calculator.png)
+
+![AI summary](docs/screenshots/ai.png)
 
 ## Download
 
@@ -18,13 +20,17 @@ Requires Windows 10 / 11 with WebView2 (built into Windows 11, present on most W
 
 - Press `Alt+Space` to open a centered launcher: borderless, semi-transparent, no taskbar button; `Esc` or clicking away hides it
 - App index: scans Start Menu (current user and all users) and Desktop for `.lnk` / `.url` / `.exe`; cached in `index.json`, loaded first and refreshed in the background
-- Search as you type: prefix first, then substring, then subsequence, weighted by match position and name length; works with Chinese
+- Search as you type: prefix first, then substring, then subsequence, weighted by match position and name length; works with Chinese and pinyin initials (`wx` finds 微信)
+- Frecency and pinning: results are ranked by how often and how recently you opened them (`usage.json`); `Ctrl+D` pins or unpins the selected item
 - Calculator: the first row shows the result, `Enter` copies it. Supports `+ - * / % ^ ( )`, decimals, `sqrt` / `abs` / `round`; no eval
-- File search: by file name under Desktop, Documents and Downloads, up to 4 levels deep, 30 results, skipping hidden folders and `node_modules` / `.git`
+- File search: a background index (`files.json`) covers Desktop, Documents and Downloads up to 6 levels and 15k entries; matches names and pinyin initials
 - Keyword search: built-in `bd` (Baidu), `gh` (GitHub), `bili` (Bilibili), editable in Settings; `example.com` or `https://…` opens in the default browser
-- Built-in commands: open settings, rebuild index, quit; the tray menu has the same three
-- Keyboard: `↑` `↓` to move, `Enter` to open, `Tab` or `Ctrl+Enter` to open the containing folder / copy a link
-- Light / dark / system theme
+- AI web summary: type `? query` and press `Enter`; the app fetches Bing results and top pages, asks AI to summarize the key points, and lists sources. `ai question` asks AI directly. Defaults to the built-in free model (iFlytek Spark lite) shared with Beifeng Reader and WeRead Personal; you can plug in any OpenAI-compatible endpoint in Settings → AI. Text-only, no image input
+- Window switching: type `w title` to find an open window and jump to it
+- Built-in commands: open settings, rebuild index, lock screen, sleep, empty recycle bin, task manager, quit; the tray menu has the same entries
+- Custom commands: define name + command line in Settings → General, search by name and run with `Enter`
+- Keyboard: `↑` `↓` to move, `Enter` to open, `Tab` or `Ctrl+Enter` to open the containing folder / copy a link, `Ctrl+D` to pin; in the AI panel `Enter` copies, `Tab` opens the search page in the browser, `Esc` goes back
+- Light / dark / system theme; launcher width 480–900
 - Autostart via the Startup folder shortcut (no registry, on by default), daily backup keeping 10 copies, settings export / import as zip, movable data folder, WebView cache cleanup, uninstall
 
 ## Usage
@@ -38,7 +44,7 @@ Requires Windows 10 / 11 with WebView2 (built into Windows 11, present on most W
 
 ## Data
 
-Default: `C:\Users\<user>\AppData\Roaming\快捷启动\` — `settings.json`, `index.json` (app index cache), `backups\` (daily zip, keep 10), `logs\`. Nothing leaves your machine. The only network request is the "check for updates" button on the About page. Change the folder in Settings → Data.
+Default: `C:\Users\<user>\AppData\Roaming\快捷启动\` — `settings.json`, `index.json` (app index cache), `files.json` (file name cache), `usage.json` (frecency), `backups\` (daily zip, keep 10), `logs\`. Data stays on your machine. Network is used only when you run a keyword search or AI summary (query goes to Bing; fetched page text goes to the AI endpoint, built-in Spark by default or your own), or click "check for updates" on the About page. AI is text-only, no images. The AI key is stored locally in `settings.json` and stripped from backups and exports. Change the folder in Settings → Data.
 
 ## Tip jar
 

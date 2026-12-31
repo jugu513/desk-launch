@@ -4,7 +4,7 @@ import { applyAppTheme } from "./theme";
 import type { DataUsage, Keyword, Settings } from "./types";
 import { $, escapeHtml, formatBytes, formatDateTime, iconSvg, modalConfirm, toast } from "./ui";
 
-type STab = "general" | "search" | "keywords" | "data" | "about";
+type STab = "general" | "search" | "keywords" | "ai" | "data" | "about";
 
 const DEFAULT_KEYWORDS: Keyword[] = [
   { key: "bd", name: "百度", url: "https://www.baidu.com/s?wd={q}" },
@@ -28,6 +28,7 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
           <button class="nav-item" data-tab="general">通用</button>
           <button class="nav-item" data-tab="search">搜索</button>
           <button class="nav-item" data-tab="keywords">关键词</button>
+          <button class="nav-item" data-tab="ai">AI</button>
           <button class="nav-item" data-tab="data">数据</button>
           <button class="nav-item" data-tab="about">关于</button>
         </nav>
@@ -76,6 +77,7 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
     if (tab === "general") renderGeneral();
     if (tab === "search") renderSearch();
     if (tab === "keywords") renderKeywords();
+    if (tab === "ai") renderAi();
     if (tab === "data") renderData();
     if (tab === "about") renderAbout();
   }
@@ -107,8 +109,40 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
       </div>
       <div class="panel">
         <h3>启动器</h3>
-        <p class="panel-sub">启动器窗口居中显示，不占任务栏。按 <code>Esc</code> 或点别处自动隐藏。</p>
-        <p class="panel-sub">在启动器里：<code>↑↓</code> 选择，<code>Enter</code> 打开，<code>Tab</code> 打开所在位置或复制链接，<code>Ctrl+Enter</code> 同 <code>Tab</code>。</p>
+        <p class="panel-sub">启动器在鼠标所在的屏幕居中显示，不占任务栏。按 <code>Esc</code> 或点别处自动隐藏。</p>
+        <div class="row-input">
+          <label class="field-label" for="launcher-width">窗口宽度</label>
+          <input type="number" id="launcher-width" min="480" max="900" step="20" value="${s.launcher_width || 680}" style="width:110px" />
+          <button class="btn" id="save-launcher-width">保存宽度</button>
+          <span class="muted-line">480 ~ 900</span>
+        </div>
+        <p class="panel-sub">在启动器里：<code>↑↓</code> 选择，<code>Enter</code> 打开，<code>Tab</code> 打开所在位置或复制链接，<code>Ctrl+D</code> 置顶 / 取消置顶，<code>Ctrl+Enter</code> 同 <code>Tab</code>。</p>
+        <p class="panel-sub">快捷前缀：<code>? 关键词</code> 搜网页并让 AI 总结，<code>ai 问题</code> 直接问 AI，<code>w 标题</code> 切换已打开的窗口。</p>
+      </div>`;
+  }
+
+  function renderAi(): void {
+    const ai = settings!.ai || { enabled: true, base_url: "", model: "", api_key: "" };
+    content.innerHTML = `
+      <header class="topbar"><div><h1>AI</h1><p class="sub">网页搜索总结与问答，纯文本对话</p></div>
+        <div class="toolbar"><button class="btn btn-primary" id="save-ai">保存 AI 设置</button></div></header>
+      <div class="panel">
+        <label class="switch-row"><div><b>启用 AI</b><span>关闭后 <code>? 关键词</code> 和 <code>ai 问题</code> 不会出现</span></div>
+          <input type="checkbox" id="ai-enabled" ${ai.enabled ? "checked" : ""} /></label>
+      </div>
+      <div class="panel">
+        <h3>接口</h3>
+        <p class="panel-sub">默认用内置免费模型（讯飞星火 <code>lite</code>），和北风、微信读书个人版共用同一套配置，不用填任何东西就能用。想换成自己的模型，把下面三项填上即可（OpenAI 兼容的 <code>/chat/completions</code> 接口）。</p>
+        <div class="form-grid">
+          <label>接口地址<input type="text" id="ai-base" placeholder="留空用内置：https://spark-api-open.xf-yun.com/v1" value="${escapeHtml(ai.base_url)}" /></label>
+          <label>模型<input type="text" id="ai-model" placeholder="留空用内置：lite" value="${escapeHtml(ai.model)}" /></label>
+          <label>密钥<input type="password" id="ai-key" placeholder="留空用内置密钥" value="${escapeHtml(ai.api_key)}" /></label>
+        </div>
+        <p class="panel-sub">AI 只做纯文本对话，不读图片。密钥只存在本机 <code>settings.json</code>，备份和导出设置时会自动去掉密钥。网页搜索通过必应抓取搜索结果和网页正文，再交给 AI 归纳。</p>
+      </div>
+      <div class="panel">
+        <h3>怎么用</h3>
+        <p class="panel-sub">在启动器里输入 <code>? 关键词</code> 回车：抓取搜索结果和网页正文并总结要点；<code>ai 问题</code> 直接问 AI；<code>bd 关键词</code> 这类关键词搜索也会多出一条「搜网页并总结」。</p>
       </div>`;
   }
 
@@ -119,16 +153,16 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
         <div class="toolbar"><button class="btn" id="rebuild-index">${iconSvg("refresh", 14)} 重建索引</button></div></header>
       <div class="panel">
         <h3>应用索引</h3>
-        <p class="panel-sub">扫描开始菜单（当前用户和所有用户）与桌面上的 <code>.lnk</code>、<code>.url</code>、<code>.exe</code>，结果缓存在数据目录的 <code>index.json</code>，启动时先读缓存再后台刷新。</p>
+        <p class="panel-sub">扫描开始菜单（当前用户和所有用户）与桌面上的 <code>.lnk</code>、<code>.url</code>、<code>.exe</code>，结果缓存在数据目录的 <code>index.json</code>，启动时先读缓存再后台刷新。支持拼音首字母搜索，例如 <code>wx</code> 找微信。</p>
         <div class="muted-line" id="index-status">${indexCount ? `已索引 ${indexCount} 个应用${indexUpdatedAt ? `，更新于 ${formatDateTime(indexUpdatedAt)}` : ""}` : "还没有索引，点右上角「重建索引」"}</div>
       </div>
       <div class="panel">
-        <label class="switch-row"><div><b>搜索文件</b><span>在下面的目录里按文件名查找，结果排在应用后面</span></div>
+        <label class="switch-row"><div><b>搜索文件</b><span>在下面的目录里按文件名或拼音首字母查找，结果排在应用后面</span></div>
           <input type="checkbox" id="set-file-search" ${s.file_search ? "checked" : ""} /></label>
       </div>
       <div class="panel">
         <h3>搜索目录</h3>
-        <p class="panel-sub">默认是桌面、文档、下载。只匹配文件名，最多向下 4 层，每次最多 30 条，约 0.5 秒内返回；跳过隐藏目录和 <code>node_modules</code>、<code>.git</code> 等。</p>
+        <p class="panel-sub">默认是桌面、文档、下载。启动后会在后台把目录里的文件名扫进 <code>files.json</code>（最多 6 层、1.5 万条），搜索时直接查这份缓存，支持拼音首字母；跳过隐藏目录和 <code>node_modules</code>、<code>.git</code> 等。改目录或重建索引后会重新扫描。</p>
         <div class="dir-list" id="dir-list">
           ${s.search_dirs.length
             ? s.search_dirs.map((d) => `<div class="dir-row"><code>${escapeHtml(d)}</code><button class="btn btn-sm btn-danger" data-remove-dir="${escapeHtml(d)}">删除</button></div>`).join("")
@@ -207,8 +241,9 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
           <button class="btn" id="import-settings">导入设置（zip）</button>
           <button class="btn" id="clear-backups">清理旧备份</button>
           <button class="btn" id="clear-cache">清理 WebView 缓存</button>
+          <button class="btn" id="clear-usage">清空使用记录</button>
         </div>
-        <p class="panel-sub">每天自动备份一次设置，保留最近 ${s.backup_keep} 份。备份和导出都在本机，不带任何账号信息。</p>
+        <p class="panel-sub">每天自动备份一次设置，保留最近 ${s.backup_keep} 份。备份和导出都在本机，不带 AI 密钥和任何账号信息。</p>
       </div>
       <div class="panel">
         <h3>修改数据文件夹</h3>
@@ -232,7 +267,7 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
         <div class="toolbar"><button class="btn" id="check-update">检查更新</button></div></header>
       <div class="panel">
         <h3>${APP_NAME}</h3>
-        <p class="panel-sub">按热键唤起的启动器：搜应用、搜文件、算算式、用关键词搜索网页。绿色版，不装服务，不写注册表。</p>
+        <p class="panel-sub">按热键唤起的启动器：搜应用和文件（支持拼音首字母）、算算式、用关键词搜索网页、搜网页并让 AI 总结、切换窗口。绿色版，不装服务，不写注册表。</p>
         <div class="update-result" id="update-result"></div>
       </div>
       <div class="panel">
@@ -526,6 +561,32 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
       })();
       return;
     }
+    if (id === "save-ai") {
+      const enabled = (document.getElementById("ai-enabled") as HTMLInputElement)?.checked ?? true;
+      const base_url = (document.getElementById("ai-base") as HTMLInputElement)?.value.trim() || "";
+      const model = (document.getElementById("ai-model") as HTMLInputElement)?.value.trim() || "";
+      const api_key = (document.getElementById("ai-key") as HTMLInputElement)?.value.trim() || "";
+      void save({ ai: { enabled, base_url, model, api_key } }, "AI 设置已保存");
+      return;
+    }
+    if (id === "save-launcher-width") {
+      const v = Number((document.getElementById("launcher-width") as HTMLInputElement)?.value || 680);
+      void save({ launcher_width: Math.min(900, Math.max(480, Math.round(v))) }, "窗口宽度已保存");
+      return;
+    }
+    if (id === "clear-usage") {
+      void (async () => {
+        const ok = await modalConfirm({ title: "清空使用记录", message: "清空后应用和文件的常用排序会重新开始统计。", confirmText: "清空", danger: true });
+        if (!ok) return;
+        try {
+          await api.clearUsage();
+          toast("使用记录已清空");
+        } catch (err) {
+          toast(String(err));
+        }
+      })();
+      return;
+    }
     if (id === "uninstall-btn") {
       openUninstallDialog();
       return;
@@ -540,6 +601,10 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
     const t = e.target as HTMLElement;
     if (t.id === "set-autostart") void save({ autostart: (t as HTMLInputElement).checked }, "已保存");
     if (t.id === "set-file-search") void save({ file_search: (t as HTMLInputElement).checked }, "已保存");
+    if (t.id === "ai-enabled") {
+      const cur = settings!.ai || { enabled: true, base_url: "", model: "", api_key: "" };
+      void save({ ai: { ...cur, enabled: (t as HTMLInputElement).checked } }, "已保存");
+    }
   });
 
   await onEvent("settings-changed", (s: Settings) => {

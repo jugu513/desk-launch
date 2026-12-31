@@ -44,6 +44,41 @@ pub fn default_keywords() -> Vec<Keyword> {
     ]
 }
 
+/// AI 设置：默认用内置免费模型（讯飞星火 lite），接口地址 / 模型 / 密钥留空就用内置。
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct AiSettings {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub base_url: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub api_key: String,
+}
+
+impl Default for AiSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            base_url: String::new(),
+            model: String::new(),
+            api_key: String::new(),
+        }
+    }
+}
+
+/// 自定义命令：在启动器里按名字搜到，回车用系统命令运行。
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CustomCommand {
+    pub name: String,
+    pub command: String,
+}
+
+fn default_launcher_width() -> u32 {
+    680
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Settings {
     #[serde(default = "default_version")]
@@ -66,6 +101,15 @@ pub struct Settings {
     pub backup_keep: u32,
     #[serde(default)]
     pub last_backup: Option<String>,
+    #[serde(default)]
+    pub ai: AiSettings,
+    #[serde(default = "default_launcher_width")]
+    pub launcher_width: u32,
+    #[serde(default)]
+    pub custom_commands: Vec<CustomCommand>,
+    /// 置顶的应用 / 文件路径
+    #[serde(default)]
+    pub pinned: Vec<String>,
 }
 
 impl Default for Settings {
@@ -81,6 +125,10 @@ impl Default for Settings {
             data_dir: String::new(),
             backup_keep: default_backup_keep(),
             last_backup: None,
+            ai: AiSettings::default(),
+            launcher_width: default_launcher_width(),
+            custom_commands: Vec::new(),
+            pinned: Vec::new(),
         }
     }
 }
@@ -93,6 +141,9 @@ pub struct IndexEntry {
     pub kind: String,
     /// 开始菜单 / 桌面
     pub source: String,
+    /// 名称的拼音首字母（小写），用于 wx → 微信 这类搜索
+    #[serde(default)]
+    pub initials: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -128,6 +179,44 @@ pub struct FileHit {
     pub path: String,
     pub is_dir: bool,
     pub parent: String,
+    #[serde(default)]
+    pub initials: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct SearchHit {
+    pub title: String,
+    pub url: String,
+    pub snippet: String,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct SummaryResult {
+    pub query: String,
+    pub summary: String,
+    pub sources: Vec<SearchHit>,
+    pub ai_builtin: bool,
+    pub model: String,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct WindowHit {
+    pub title: String,
+    pub hwnd: isize,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct UsageItem {
+    #[serde(default)]
+    pub count: u32,
+    #[serde(default)]
+    pub last: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct UsageFile {
+    #[serde(default)]
+    pub items: std::collections::BTreeMap<String, UsageItem>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -159,6 +248,7 @@ pub struct Bootstrap {
     pub paths: PathsInfo,
     pub version: String,
     pub hotkey_errors: Vec<String>,
+    pub usage: UsageFile,
 }
 
 #[derive(Serialize, Clone, Debug)]

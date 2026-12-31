@@ -68,13 +68,22 @@ try {
   await page.waitForSelector(".result");
   check((await page.locator(".result").count()) >= 19, "启动器加载应用索引和内置命令");
   check(((await page.locator("#foot-status").textContent()) || "").includes("应用 16 个"), "底部显示索引数量");
-  check((await page.locator(".result[data-kind=command]").count()) === 3, "空输入时显示 3 个内置命令");
+  check((await page.locator(".result[data-kind=command]").count()) === 7, "空输入时显示 7 个内置命令");
 
   await page.fill("#q", "微");
   await page.waitForFunction(() => document.querySelector(".result-title")?.textContent === "微信");
   check((await firstTitle(page)) === "微信", "搜索「微」第一项是微信");
   check((await titles(page)).includes("企业微信"), "搜索「微」包含企业微信");
 
+  await page.fill("#q", "wx");
+  await page.waitForFunction(() => document.querySelector(".result-title")?.textContent === "微信");
+  check((await firstTitle(page)) === "微信", "拼音首字母 wx 搜到微信");
+  await page.fill("#q", "zb");
+  await page.waitForSelector('.result[data-kind="file"]', { timeout: 3000 });
+  check((await titles(page)).includes("周报"), "拼音首字母 zb 搜到周报");
+
+  await page.fill("#q", "微");
+  await page.waitForFunction(() => document.querySelector(".result-title")?.textContent === "微信");
   await page.keyboard.press("ArrowDown");
   check((await page.locator(".result.active .result-title").textContent()) === "企业微信", "下键切换选中项");
   await page.keyboard.press("ArrowUp");
@@ -91,10 +100,23 @@ try {
   await page.fill("#q", "微");
   await page.waitForFunction(() => document.querySelector(".result-title")?.textContent === "微信");
   await page.keyboard.press("Enter");
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(250);
   st = await mockState(page);
   check(st.opened[st.opened.length - 1].kind === "path" && st.opened[st.opened.length - 1].target.endsWith("微信.lnk"), "回车打开应用");
   check((await page.inputValue("#q")) === "", "打开后清空输入");
+  check(!!st.usage && Object.keys(st.usage.items).some((k) => k.includes("微信")), "打开应用后记录使用频率");
+
+  // 置顶 / 取消置顶
+  await page.fill("#q", "微");
+  await page.waitForFunction(() => document.querySelector(".result-title")?.textContent === "微信");
+  await page.keyboard.press("Control+d");
+  await page.waitForTimeout(200);
+  st = await mockState(page);
+  check(Array.isArray(st.settings.pinned) && st.settings.pinned.some((p) => p.endsWith("微信.lnk")), "Ctrl+D 置顶应用");
+  await page.keyboard.press("Control+d");
+  await page.waitForTimeout(200);
+  st = await mockState(page);
+  check(!st.settings.pinned.some((p) => p.endsWith("微信.lnk")), "再按 Ctrl+D 取消置顶");
 
   // ---------- 2. 计算器 ----------
   await page.fill("#q", "12*(3+4)");
@@ -163,7 +185,49 @@ try {
   await page.waitForFunction(() => document.querySelector(".result-title")?.textContent === "打开 https://github.com/jugu513/desk-launch");
   check(true, "识别 https 链接");
 
+  // ---------- 3.5 AI 搜索总结、问答、窗口切换 ----------
+  await page.fill("#q", "? tauri 2");
+  await page.waitForSelector('.result[data-kind="ai"]');
+  check(((await page.locator(".result-title").first().textContent()) || "").includes("搜网页并总结"), "? 前缀出现 AI 总结项");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".ai-panel .ai-text");
+  check(((await page.locator(".ai-text").textContent()) || "").includes("tauri 2"), "AI 总结显示结果");
+  check((await page.locator(".ai-source").count()) >= 1, "AI 总结列出参考来源");
+  await hideToast(page);
+  await page.screenshot({ path: join(ROOT, "docs", "screenshots", "ai.png") });
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(150);
+  st = await mockState(page);
+  check(st.copied.includes("tauri 2"), "AI 面板回车复制总结");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+  check((await page.locator(".ai-panel").count()) === 0, "Esc 关闭 AI 面板");
+
+  await page.fill("#q", "ai 你好");
+  await page.waitForSelector('.result[data-kind="ai"]');
+  check(((await page.locator(".result-title").first().textContent()) || "").includes("问 AI"), "ai 前缀出现问答项");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".ai-panel .ai-text");
+  check(((await page.locator(".ai-text").textContent()) || "").includes("你好"), "AI 问答显示回答");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+
+  await page.fill("#q", "w 便签");
+  await page.waitForSelector('.result[data-kind="window"]', { timeout: 3000 });
+  check((await titles(page)).some((t) => t.includes("便签贴")), "w 前缀搜索已打开窗口");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(150);
+  st = await mockState(page);
+  check(st.opened[st.opened.length - 1].kind === "window" && st.opened[st.opened.length - 1].target === "1001", "回车切换到目标窗口");
+
   // ---------- 4. 内置命令 ----------
+  await page.fill("#q", "锁屏");
+  await page.waitForFunction(() => document.querySelector(".result-title")?.textContent === "锁屏");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(150);
+  st = await mockState(page);
+  check(st.opened[st.opened.length - 1].kind === "system" && st.opened[st.opened.length - 1].target === "lock", "内置命令：锁屏");
+
   await page.fill("#q", "重建索引");
   await page.waitForFunction(() => document.querySelector(".result-title")?.textContent === "重建索引");
   await page.keyboard.press("Enter");
@@ -301,6 +365,24 @@ try {
   check(st.settings.keywords.length === 3, "删除自定义关键词");
   await hideToast(settings);
   await settings.screenshot({ path: join(ROOT, "docs", "screenshots", "settings.png") });
+
+  // AI 页
+  await settings.click('.nav-item[data-tab="ai"]');
+  await settings.waitForSelector("#ai-base");
+  await settings.fill("#ai-base", "https://example.com/v1");
+  await settings.fill("#ai-model", "my-model");
+  await settings.fill("#ai-key", "sk-test");
+  await settings.click("#save-ai");
+  await settings.waitForTimeout(250);
+  st = await mockState(settings);
+  check(st.settings.ai.model === "my-model" && st.settings.ai.api_key === "sk-test", "保存 AI 接口与密钥");
+  await settings.fill("#ai-base", "");
+  await settings.fill("#ai-model", "");
+  await settings.fill("#ai-key", "");
+  await settings.click("#save-ai");
+  await settings.waitForTimeout(250);
+  st = await mockState(settings);
+  check(st.settings.ai.model === "" && st.settings.ai.api_key === "", "AI 设置可清空回内置");
 
   // 数据页
   await settings.click('.nav-item[data-tab="data"]');

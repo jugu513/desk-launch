@@ -1,11 +1,14 @@
 use crate::filesearch::{self, SearchOptions};
+use crate::fileindex;
 use crate::index;
 use crate::install;
 use crate::models::*;
 use crate::paths;
 use crate::state::AppState;
 use crate::tray;
+use crate::web;
 use crate::windows;
+use crate::winutil;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -27,6 +30,7 @@ pub fn bootstrap(state: State<'_, AppState>) -> Result<Bootstrap, String> {
         paths: store.paths_info(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         hotkey_errors,
+        usage: store.usage.clone(),
     })
 }
 
@@ -38,10 +42,10 @@ pub fn get_index(state: State<'_, AppState>) -> Result<IndexFile, String> {
 
 #[tauri::command]
 pub async fn rebuild_index(app: AppHandle) -> Result<IndexInfo, String> {
-    let data_dir = {
+    let (data_dir, search_dirs) = {
         let state = app.state::<AppState>();
         let store = lock_store(&state)?;
-        store.data_dir.clone()
+        (store.data_dir.clone(), store.settings.search_dirs.clone())
     };
     {
         let state = app.state::<AppState>();
@@ -52,17 +56,34 @@ pub async fn rebuild_index(app: AppHandle) -> Result<IndexInfo, String> {
     let res = tauri::async_runtime::spawn_blocking(move || index::rebuild(&data_dir)).await;
     let state = app.state::<AppState>();
     state.scanning.store(false, Ordering::SeqCst);
-    match res {
+    let info = match res {
         Ok(Ok((file, info))) => {
             if let Ok(mut guard) = state.index.lock() {
                 *guard = file;
             }
             let _ = app.emit("index-updated", &info);
-            Ok(info)
+            info
         }
-        Ok(Err(e)) => Err(e),
-        Err(e) => Err(format!("重建索引失败: {e}")),
+        Ok(Err(e)) => return Err(e),
+        Err(e) => return Err(format!("重建索引失败: {e}")),
+    };
+    // 顺带重建文件索引缓存
+    let roots: Vec<PathBuf> = search_dirs.into_iter().map(PathBuf::from).collect();
+    let dd = state.store.lock().map(|s| s.data_dir.clone()).unwrap_or_default();
+    let built = tauri::async_runtime::spawn_blocking(move || {
+        let entries = fileindex::build(&roots);
+        let _ = fileindex::save_cache(&dd, &entries);
+        entries
+    })
+    .await;
+    if let Ok(entries) = built {
+        if let Ok(mut g) = state.files.lock() {
+            *g = entries.clone();
+        }
+        state.files_ready.store(!entries.is_empty(), Ordering::SeqCst);
+        let _ = app.emit("files-updated", entries.len());
     }
+    Ok(info)
 }
 
 #[tauri::command]
@@ -71,13 +92,21 @@ pub async fn search_files(app: AppHandle, query: String) -> Result<Vec<FileHit>,
     if q.is_empty() {
         return Ok(Vec::new());
     }
-    let (dirs, enabled) = {
+    let (dirs, enabled, cached) = {
         let state = app.state::<AppState>();
         let store = lock_store(&state)?;
-        (store.settings.search_dirs.clone(), store.settings.file_search)
+        let cached = if state.files_ready.load(Ordering::SeqCst) {
+            state.files.lock().ok().map(|g| fileindex::search_cached(&g, &q))
+        } else {
+            None
+        };
+        (store.settings.search_dirs.clone(), store.settings.file_search, cached)
     };
     if !enabled {
         return Ok(Vec::new());
+    }
+    if let Some(hits) = cached {
+        return Ok(hits);
     }
     let roots: Vec<PathBuf> = dirs.into_iter().map(PathBuf::from).collect();
     let opts = SearchOptions::default();
@@ -143,6 +172,27 @@ fn after_settings_changed(app: &AppHandle, old: &Settings, saved: &Settings) {
     }
     if old.hotkey != saved.hotkey {
         crate::register_hotkeys(app, saved);
+    }
+    if old.search_dirs != saved.search_dirs || old.file_search != saved.file_search {
+        let handle = app.clone();
+        let dirs: Vec<PathBuf> = saved.search_dirs.iter().map(PathBuf::from).collect();
+        let enabled = saved.file_search;
+        std::thread::spawn(move || {
+            if !enabled {
+                let state = handle.state::<AppState>();
+                state.files_ready.store(false, Ordering::SeqCst);
+                return;
+            }
+            let state = handle.state::<AppState>();
+            let data_dir = state.store.lock().map(|s| s.data_dir.clone()).unwrap_or_default();
+            let entries = fileindex::build(&dirs);
+            let _ = fileindex::save_cache(&data_dir, &entries);
+            if let Ok(mut g) = state.files.lock() {
+                *g = entries.clone();
+            }
+            state.files_ready.store(!entries.is_empty(), Ordering::SeqCst);
+            let _ = handle.emit("files-updated", entries.len());
+        });
     }
     let _ = tray::rebuild(app);
     let _ = app.emit("settings-changed", saved);
@@ -315,4 +365,78 @@ pub fn uninstall_app(app: AppHandle, state: State<'_, AppState>, delete_data: bo
     state.quitting.store(true, Ordering::SeqCst);
     app.exit(0);
     Ok(())
+}
+
+#[tauri::command]
+pub async fn summarize_web(app: AppHandle, query: String) -> Result<SummaryResult, String> {
+    let ai = {
+        let state = app.state::<AppState>();
+        let store = lock_store(&state)?;
+        store.settings.ai.clone()
+    };
+    tauri::async_runtime::spawn_blocking(move || web::summarize(&ai, &query))
+        .await
+        .map_err(|e| format!("总结失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn ask_ai(app: AppHandle, question: String) -> Result<String, String> {
+    let ai = {
+        let state = app.state::<AppState>();
+        let store = lock_store(&state)?;
+        store.settings.ai.clone()
+    };
+    tauri::async_runtime::spawn_blocking(move || web::ask(&ai, &question))
+        .await
+        .map_err(|e| format!("AI 调用失败: {e}"))?
+}
+
+#[tauri::command]
+pub fn list_windows() -> Vec<WindowHit> {
+    winutil::list_windows()
+}
+
+#[tauri::command]
+pub fn focus_window(hwnd: isize) -> Result<(), String> {
+    winutil::focus_window(hwnd)
+}
+
+#[tauri::command]
+pub fn system_action(action: String) -> Result<(), String> {
+    winutil::system_action(&action)
+}
+
+#[tauri::command]
+pub fn run_custom_command(state: State<'_, AppState>, name: String) -> Result<(), String> {
+    let command = {
+        let store = lock_store(&state)?;
+        store
+            .settings
+            .custom_commands
+            .iter()
+            .find(|c| c.name == name)
+            .map(|c| c.command.clone())
+    };
+    let Some(cmd) = command else {
+        return Err("找不到这个自定义命令".into());
+    };
+    winutil::run_custom(&cmd)
+}
+
+#[tauri::command]
+pub fn record_usage(state: State<'_, AppState>, key: String) -> Result<UsageFile, String> {
+    let mut store = lock_store(&state)?;
+    store.record_usage(&key)
+}
+
+#[tauri::command]
+pub fn get_usage(state: State<'_, AppState>) -> Result<UsageFile, String> {
+    let store = lock_store(&state)?;
+    Ok(store.usage.clone())
+}
+
+#[tauri::command]
+pub fn clear_usage(state: State<'_, AppState>) -> Result<UsageFile, String> {
+    let mut store = lock_store(&state)?;
+    store.clear_usage()
 }

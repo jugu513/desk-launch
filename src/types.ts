@@ -6,6 +6,18 @@ export interface Keyword {
   url: string;
 }
 
+export interface AiSettings {
+  enabled: boolean;
+  base_url: string;
+  model: string;
+  api_key: string;
+}
+
+export interface CustomCommand {
+  name: string;
+  command: string;
+}
+
 export interface Settings {
   version: number;
   theme: Theme;
@@ -17,6 +29,10 @@ export interface Settings {
   data_dir: string;
   backup_keep: number;
   last_backup: string | null;
+  ai: AiSettings;
+  launcher_width: number;
+  custom_commands: CustomCommand[];
+  pinned: string[];
 }
 
 export interface IndexEntry {
@@ -24,6 +40,7 @@ export interface IndexEntry {
   path: string;
   kind: string;
   source: string;
+  initials?: string;
 }
 
 export interface IndexFile {
@@ -43,6 +60,35 @@ export interface FileHit {
   path: string;
   is_dir: boolean;
   parent: string;
+  initials?: string;
+}
+
+export interface SearchHit {
+  title: string;
+  url: string;
+  snippet: string;
+}
+
+export interface SummaryResult {
+  query: string;
+  summary: string;
+  sources: SearchHit[];
+  ai_builtin: boolean;
+  model: string;
+}
+
+export interface WindowHit {
+  title: string;
+  hwnd: number;
+}
+
+export interface UsageItem {
+  count: number;
+  last: string;
+}
+
+export interface UsageFile {
+  items: Record<string, UsageItem>;
 }
 
 export interface PathsInfo {
@@ -71,6 +117,7 @@ export interface Bootstrap {
   paths: PathsInfo;
   version: string;
   hotkey_errors: string[];
+  usage: UsageFile;
 }
 
 export interface CalcResult {

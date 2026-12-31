@@ -1,9 +1,18 @@
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 
 pub const LAUNCHER_LABEL: &str = "launcher";
 pub const SETTINGS_LABEL: &str = "settings";
 pub const LAUNCHER_W: f64 = 680.0;
 pub const LAUNCHER_H: f64 = 440.0;
+
+fn launcher_width(app: &AppHandle) -> f64 {
+    app.state::<crate::state::AppState>()
+        .store
+        .lock()
+        .map(|s| s.settings.launcher_width as f64)
+        .unwrap_or(LAUNCHER_W)
+        .clamp(480.0, 900.0)
+}
 
 fn work_area_of(m: &tauri::window::Monitor) -> (i32, i32, u32, u32, f64) {
     let wa = m.work_area();
@@ -11,7 +20,7 @@ fn work_area_of(m: &tauri::window::Monitor) -> (i32, i32, u32, u32, f64) {
 }
 
 /// 启动器居中位置：优先鼠标所在的显示器，找不到就用主屏。
-fn launcher_position(app: &AppHandle) -> (i32, i32, f64) {
+fn launcher_position(app: &AppHandle, width: f64) -> (i32, i32, f64) {
     let monitors = app.available_monitors().unwrap_or_default();
     let cursor = app.cursor_position().ok();
     let mut chosen: Option<&tauri::window::Monitor> = None;
@@ -38,21 +47,21 @@ fn launcher_position(app: &AppHandle) -> (i32, i32, f64) {
         None => (0, 0, 1920, 1040, 1.0),
     };
     let scale = if scale > 0.0 { scale } else { 1.0 };
-    let lw = (LAUNCHER_W * scale).round() as i32;
+    let lw = (width * scale).round() as i32;
     let lh = (LAUNCHER_H * scale).round() as i32;
     let px = x + ((w as i32 - lw) / 2).max(0);
     let py = y + ((h as i32 - lh) / 2).max(0);
     (px, py, scale)
 }
 
-pub fn create_launcher_window(app: &AppHandle) -> Result<(), String> {
+pub fn create_launcher_window(app: &AppHandle, width: f64) -> Result<(), String> {
     if app.get_webview_window(LAUNCHER_LABEL).is_some() {
         return Ok(());
     }
-    let (x, y, _) = launcher_position(app);
+    let (x, y, _) = launcher_position(app, width);
     let builder = WebviewWindowBuilder::new(app, LAUNCHER_LABEL, WebviewUrl::App("index.html".into()))
         .title("快捷启动")
-        .inner_size(LAUNCHER_W, LAUNCHER_H)
+        .inner_size(width, LAUNCHER_H)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -70,13 +79,15 @@ pub fn create_launcher_window(app: &AppHandle) -> Result<(), String> {
 }
 
 pub fn show_launcher(app: &AppHandle) -> Result<(), String> {
+    let width = launcher_width(app);
     if app.get_webview_window(LAUNCHER_LABEL).is_none() {
-        create_launcher_window(app)?;
+        create_launcher_window(app, width)?;
     }
     let Some(win) = app.get_webview_window(LAUNCHER_LABEL) else {
         return Err("启动器窗口不存在".into());
     };
-    let (x, y, _) = launcher_position(app);
+    let _ = win.set_size(LogicalSize::new(width, LAUNCHER_H));
+    let (x, y, _) = launcher_position(app, width);
     let _ = win.set_position(PhysicalPosition::new(x, y));
     let _ = win.show();
     let _ = win.set_focus();

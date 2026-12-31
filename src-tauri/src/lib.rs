@@ -1,14 +1,19 @@
+mod ai;
 mod calc;
 mod commands;
 mod filesearch;
+mod fileindex;
 mod index;
 mod install;
 mod models;
+mod names;
 mod paths;
 mod state;
 mod store;
 mod tray;
+mod web;
 mod windows;
+mod winutil;
 
 use models::Settings;
 use state::AppState;
@@ -55,7 +60,8 @@ pub fn run() {
 
     let store = Store::load();
     let cached_index = index::load_cache(&store.data_dir);
-    let state = AppState::new(store, cached_index);
+    let cached_files = fileindex::load_cache(&store.data_dir).entries;
+    let state = AppState::new(store, cached_index, cached_files);
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -97,6 +103,15 @@ pub fn run() {
             commands::hide_launcher,
             commands::quit_app,
             commands::uninstall_app,
+            commands::summarize_web,
+            commands::ask_ai,
+            commands::list_windows,
+            commands::focus_window,
+            commands::system_action,
+            commands::run_custom_command,
+            commands::record_usage,
+            commands::get_usage,
+            commands::clear_usage,
         ])
         .on_window_event(|window, event| {
             if window.label() == windows::LAUNCHER_LABEL {
@@ -126,7 +141,7 @@ pub fn run() {
                 install::log_startup(&format!("创建托盘失败: {e}"));
             }
             register_hotkeys(&handle, &settings);
-            if let Err(e) = windows::create_launcher_window(&handle) {
+            if let Err(e) = windows::create_launcher_window(&handle, settings.launcher_width as f64) {
                 install::log_startup(&format!("创建启动器窗口失败: {e}"));
             }
 
@@ -156,6 +171,33 @@ pub fn run() {
                     Err(e) => install::log_startup(&format!("刷新索引失败: {e}")),
                 }
                 state.scanning.store(false, std::sync::atomic::Ordering::SeqCst);
+            });
+
+            // 后台建立文件索引缓存，供按文件名 / 拼音首字母搜索
+            let files_handle = handle.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(900));
+                let state = files_handle.state::<AppState>();
+                let (data_dir, dirs, enabled) = match state.store.lock() {
+                    Ok(s) => (
+                        s.data_dir.clone(),
+                        s.settings.search_dirs.clone(),
+                        s.settings.file_search,
+                    ),
+                    Err(_) => return,
+                };
+                if !enabled || dirs.is_empty() {
+                    return;
+                }
+                let roots: Vec<std::path::PathBuf> = dirs.into_iter().map(std::path::PathBuf::from).collect();
+                let entries = fileindex::build(&roots);
+                let _ = fileindex::save_cache(&data_dir, &entries);
+                if let Ok(mut g) = state.files.lock() {
+                    *g = entries.clone();
+                }
+                state.files_ready.store(!entries.is_empty(), std::sync::atomic::Ordering::SeqCst);
+                use tauri::Emitter;
+                let _ = files_handle.emit("files-updated", entries.len());
             });
 
             // 每日备份

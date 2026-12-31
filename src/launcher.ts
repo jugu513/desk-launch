@@ -1,9 +1,19 @@
 import { api, call, onEvent } from "./api";
 import { isTauri } from "./env";
-import { buildResults, detectUrl, looksLikeExpression, matchKeyword, secondaryLabel, type CommandId, type ResultItem } from "./search";
+import {
+  buildResults,
+  detectUrl,
+  looksLikeExpression,
+  matchKeyword,
+  parseAiPrefix,
+  parseWindowPrefix,
+  secondaryLabel,
+  type CommandId,
+  type ResultItem,
+} from "./search";
 import { applyAppTheme, watchSystemTheme } from "./theme";
-import type { FileHit, IndexEntry, Settings } from "./types";
-import { escapeHtml, formatDateTime, iconSvg, toast } from "./ui";
+import type { FileHit, IndexEntry, Settings, SummaryResult, UsageFile, WindowHit } from "./types";
+import { escapeHtml, formatDateTime, iconSvg, modalConfirm, toast } from "./ui";
 
 function highlight(name: string, query: string): string {
   const q = query.trim().toLowerCase();
@@ -27,25 +37,39 @@ function highlight(name: string, query: string): string {
   return j === qChars.length ? out : escapeHtml(name);
 }
 
+interface AiPanelState {
+  mode: "summary" | "ask";
+  query: string;
+  loading: boolean;
+  summary?: SummaryResult;
+  answer?: string;
+  error?: string;
+}
+
 export async function mountLauncher(root: HTMLElement): Promise<void> {
   let settings: Settings | null = null;
   let index: IndexEntry[] = [];
   let indexUpdatedAt = "";
   let files: FileHit[] = [];
+  let usage: UsageFile = { items: {} };
+  let windows: WindowHit[] = [];
+  let winSeq = 0;
   let results: ResultItem[] = [];
   let selected = 0;
   let calcDisplay: string | null = null;
   let calcSeq = 0;
   let fileSeq = 0;
   let fileTimer: number | undefined;
+  let winTimer: number | undefined;
   let filesPending = false;
+  let aiPanel: AiPanelState | null = null;
 
   root.innerHTML = `
     <div class="launcher-shell">
       <div class="palette">
         <div class="palette-input-row">
           <span class="palette-mark">${iconSvg("search", 18)}</span>
-          <input id="q" class="palette-input" type="text" placeholder="搜索应用、文件，或输入算式" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          <input id="q" class="palette-input" type="text" placeholder="搜索应用、文件、算式；? 关键词 搜网页并总结" autocomplete="off" autocapitalize="off" spellcheck="false" />
           <span class="palette-esc">Esc</span>
         </div>
         <div class="results" id="results"></div>
@@ -63,10 +87,22 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
     const hint = document.getElementById("foot-hint");
     const status = document.getElementById("foot-status");
     if (!hint || !status) return;
+    if (aiPanel) {
+      const parts = aiPanel.loading ? ["请稍候", "Esc 返回"] : ["Enter 复制", "Esc 返回"];
+      if (aiPanel.mode === "summary" && !aiPanel.loading && !aiPanel.error) parts.splice(1, 0, "Tab 浏览器打开搜索页");
+      hint.textContent = parts.join(" · ");
+      status.textContent = aiPanel.summary?.ai_builtin
+        ? `AI：内置模型 ${aiPanel.summary.model}`
+        : aiPanel.summary
+          ? `AI：${aiPanel.summary.model}`
+          : "AI";
+      return;
+    }
     const sel = results[selected];
     const sec = sel ? secondaryLabel(sel) : "";
     const parts = ["↑↓ 选择", "Enter 打开"];
     if (sec) parts.push(`Tab ${sec}`);
+    if (sel && (sel.kind === "app" || sel.kind === "file" || sel.kind === "dir")) parts.push("Ctrl+D 置顶");
     parts.push("Esc 隐藏");
     hint.textContent = parts.join(" · ");
     const idxText = index.length ? `应用 ${index.length} 个` : "索引为空";
@@ -78,26 +114,63 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
     if (!q) {
       if (index.length) {
         return `<div class="empty-title">输入应用名、文件名或算式</div>
-          <div class="empty-sub">例如：微信、周报、12*(3+4)、bd 天气</div>`;
+          <div class="empty-sub">例如：微信、wx、周报、12*(3+4)、? tauri 2、bd 天气</div>`;
       }
       return `<div class="empty-title">还没有索引到应用</div>
         <div class="empty-sub">输入「重建索引」回车，或到设置里看看</div>`;
     }
     return `<div class="empty-title">没有找到「${escapeHtml(q)}」</div>
-      <div class="empty-sub">试试 bd 关键词 用百度搜索，或输入算式直接计算</div>`;
+      <div class="empty-sub">试试 bd 关键词 用百度搜索，? 关键词 搜网页并总结，或输入算式直接计算</div>`;
+  }
+
+  function renderAi(): void {
+    if (!aiPanel) return;
+    const head = aiPanel.mode === "summary" ? `搜网页并总结「${aiPanel.query}」` : `问 AI「${aiPanel.query}」`;
+    let body = "";
+    if (aiPanel.loading) {
+      body = `<div class="ai-loading"><span class="ai-spinner"></span>${aiPanel.mode === "summary" ? "正在搜索网页并阅读正文，请稍候…" : "正在思考，请稍候…"}</div>`;
+    } else if (aiPanel.error) {
+      body = `<div class="ai-error">${escapeHtml(aiPanel.error)}</div>`;
+    } else if (aiPanel.mode === "summary" && aiPanel.summary) {
+      const s = aiPanel.summary;
+      body = `<div class="ai-text" id="ai-text">${escapeHtml(s.summary)}</div>
+        <div class="ai-sources">
+          <div class="ai-sources-title">参考来源</div>
+          ${s.sources
+            .map(
+              (src, i) => `<button class="ai-source" data-ai-url="${escapeHtml(src.url)}">
+                <span class="ai-source-idx">${i + 1}</span>
+                <span class="ai-source-main"><b>${escapeHtml(src.title)}</b><em>${escapeHtml(src.snippet || src.url)}</em></span>
+              </button>`,
+            )
+            .join("")}
+        </div>`;
+    } else if (aiPanel.answer) {
+      body = `<div class="ai-text" id="ai-text">${escapeHtml(aiPanel.answer)}</div>`;
+    }
+    resultsEl.innerHTML = `<div class="ai-panel" data-mode="${aiPanel.mode}">
+      <div class="ai-head"><span class="ai-badge">${iconSvg("ai", 14)} AI</span><span class="ai-title">${escapeHtml(head)}</span></div>
+      ${body}
+    </div>`;
+    updateFoot();
   }
 
   function render(): void {
+    if (aiPanel) {
+      renderAi();
+      return;
+    }
     const q = input.value.trim();
     if (results.length === 0) {
       resultsEl.innerHTML = `<div class="empty">${emptyHtml(q)}</div>`;
     } else {
       resultsEl.innerHTML = results
         .map((item, i) => {
-          const nameLike = item.kind === "app" || item.kind === "file" || item.kind === "dir";
+          const nameLike = item.kind === "app" || item.kind === "file" || item.kind === "dir" || item.kind === "window";
           const title = nameLike ? highlight(item.title, q) : escapeHtml(item.title);
           const calcCls = item.kind === "calc" ? " is-calc" : "";
-          return `<div class="result${i === selected ? " active" : ""}${calcCls}" data-idx="${i}" data-kind="${item.kind}">
+          const aiCls = item.kind === "ai" ? " is-ai" : "";
+          return `<div class="result${i === selected ? " active" : ""}${calcCls}${aiCls}" data-idx="${i}" data-kind="${item.kind}">
             <span class="result-icon kind-${item.kind}">${iconSvg(item.icon, 17)}</span>
             <span class="result-main">
               <span class="result-title">${title}</span>
@@ -121,6 +194,11 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
       files,
       keywords: settings.keywords,
       calcDisplay,
+      aiEnabled: settings.ai?.enabled !== false,
+      usage,
+      pinned: settings.pinned || [],
+      customCommands: settings.custom_commands || [],
+      windows,
     });
     if (selected >= results.length) selected = Math.max(0, results.length - 1);
     if (selected < 0) selected = 0;
@@ -142,8 +220,10 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
     await api.hideLauncher().catch(() => undefined);
     input.value = "";
     files = [];
+    windows = [];
     calcDisplay = null;
     filesPending = false;
+    aiPanel = null;
     selected = 0;
     rebuild();
   }
@@ -178,12 +258,73 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
       await api.quitApp();
       return;
     }
+    if (id === "rebuild") {
+      try {
+        const info = await api.rebuildIndex();
+        await refreshIndex();
+        toast(`索引已更新：${info.count} 个应用`);
+      } catch (e) {
+        toast(String(e));
+      }
+      return;
+    }
+    if (id === "recycle") {
+      const ok = await modalConfirm({
+        title: "清空回收站",
+        message: "回收站里的文件会被永久删除，不能恢复。确定继续吗？",
+        confirmText: "清空",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    if (id === "sleep") {
+      const ok = await modalConfirm({ title: "睡眠", message: "让电脑进入睡眠状态？", confirmText: "睡眠" });
+      if (!ok) return;
+    }
     try {
-      const info = await api.rebuildIndex();
-      await refreshIndex();
-      toast(`索引已更新：${info.count} 个应用`);
+      await api.systemAction(id);
+      await hide();
     } catch (e) {
       toast(String(e));
+    }
+  }
+
+  async function startAi(item: ResultItem): Promise<void> {
+    const mode = item.aiMode || "summary";
+    const query = item.aiQuery || "";
+    if (!settings?.ai?.enabled) {
+      toast("AI 功能未开启，请到 设置 → AI 打开");
+      return;
+    }
+    aiPanel = { mode, query, loading: true };
+    render();
+    try {
+      if (mode === "summary") {
+        const summary = await api.summarizeWeb(query);
+        if (aiPanel?.query !== query) return;
+        aiPanel = { mode, query, loading: false, summary };
+      } else {
+        const answer = await api.askAi(query);
+        if (aiPanel?.query !== query) return;
+        aiPanel = { mode, query, loading: false, answer };
+      }
+    } catch (e) {
+      if (aiPanel?.query !== query) return;
+      aiPanel = { mode, query, loading: false, error: String(e) };
+    }
+    render();
+  }
+
+  function aiText(): string {
+    if (!aiPanel) return "";
+    return aiPanel.summary?.summary || aiPanel.answer || "";
+  }
+
+  async function recordUse(kind: string, path: string): Promise<void> {
+    try {
+      usage = await api.recordUsage(`${kind}:${path}`);
+    } catch {
+      /* 忽略统计失败 */
     }
   }
 
@@ -191,6 +332,10 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
     if (item.kind === "calc") {
       const ok = await copyResult(item.calc || item.title);
       if (ok) await hide();
+      return;
+    }
+    if (item.kind === "ai") {
+      await startAi(item);
       return;
     }
     if (item.kind === "keyword" || item.kind === "url") {
@@ -205,6 +350,25 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
     if (item.kind === "app" || item.kind === "file" || item.kind === "dir") {
       try {
         await api.openPath(item.path || "");
+        await recordUse(item.kind, item.path || "");
+        await hide();
+      } catch (e) {
+        toast(String(e));
+      }
+      return;
+    }
+    if (item.kind === "window" && typeof item.hwnd === "number") {
+      try {
+        await api.focusWindow(item.hwnd);
+        await hide();
+      } catch (e) {
+        toast(String(e));
+      }
+      return;
+    }
+    if (item.kind === "custom" && item.customName) {
+      try {
+        await api.runCustomCommand(item.customName);
         await hide();
       } catch (e) {
         toast(String(e));
@@ -228,6 +392,28 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
     }
     if (item.kind === "keyword" || item.kind === "url") {
       await copyResult(item.url || "", "已复制链接");
+      return;
+    }
+    if (item.kind === "ai") {
+      await copyResult(aiText(), "已复制 AI 内容");
+    }
+  }
+
+  async function togglePin(): Promise<void> {
+    if (!settings) return;
+    const item = results[selected];
+    if (!item || !(item.kind === "app" || item.kind === "file" || item.kind === "dir") || !item.path) return;
+    const key = item.path;
+    const exists = (settings.pinned || []).some((p) => p.toLowerCase() === key.toLowerCase());
+    const pinned = exists
+      ? (settings.pinned || []).filter((p) => p.toLowerCase() !== key.toLowerCase())
+      : [...(settings.pinned || []), key];
+    try {
+      settings = await api.saveSettings({ ...settings, pinned });
+      toast(exists ? "已取消置顶" : "已置顶");
+      rebuild();
+    } catch (e) {
+      toast(String(e));
     }
   }
 
@@ -239,6 +425,7 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
       !settings?.file_search ||
       looksLikeExpression(trimmed) ||
       (settings ? matchKeyword(trimmed, settings.keywords) !== null : false) ||
+      parseAiPrefix(trimmed) !== null ||
       detectUrl(trimmed) !== null;
     if (skip) {
       fileSeq++;
@@ -264,9 +451,37 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
     }, 150);
   }
 
+  function scheduleWindowSearch(q: string): void {
+    if (winTimer) window.clearTimeout(winTimer);
+    const wp = parseWindowPrefix(q);
+    if (!wp) {
+      winSeq++;
+      if (windows.length) {
+        windows = [];
+        rebuild();
+      }
+      return;
+    }
+    const seq = ++winSeq;
+    winTimer = window.setTimeout(async () => {
+      let list: WindowHit[] = [];
+      try {
+        list = await api.listWindows();
+      } catch {
+        list = [];
+      }
+      if (seq !== winSeq) return;
+      windows = list;
+      rebuild();
+    }, 80);
+  }
+
   async function onQueryChanged(): Promise<void> {
     const q = input.value;
     selected = 0;
+    if (aiPanel) {
+      aiPanel = null;
+    }
     const seq = ++calcSeq;
     calcDisplay = null;
     if (looksLikeExpression(q)) {
@@ -276,11 +491,33 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
     }
     rebuild();
     scheduleFileSearch(q);
+    scheduleWindowSearch(q);
   }
 
   input.addEventListener("input", () => void onQueryChanged());
 
   input.addEventListener("keydown", (e) => {
+    if (aiPanel) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        aiPanel = null;
+        render();
+        return;
+      }
+      if (e.key === "Enter" && !aiPanel.loading) {
+        e.preventDefault();
+        const text = aiText();
+        if (text) void copyResult(text, "已复制");
+        return;
+      }
+      if (e.key === "Tab" && aiPanel.mode === "summary" && !aiPanel.loading) {
+        e.preventDefault();
+        const url = `https://cn.bing.com/search?q=${encodeURIComponent(aiPanel.query)}`;
+        void api.openUrl(url).catch((err) => toast(String(err)));
+        return;
+      }
+      return;
+    }
     if (e.key === "ArrowDown") {
       e.preventDefault();
       if (results.length) {
@@ -301,6 +538,11 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
       e.preventDefault();
       const item = results[selected];
       if (item && secondaryLabel(item)) void runSecondary(item);
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && (e.key === "d" || e.key === "D")) {
+      e.preventDefault();
+      void togglePin();
       return;
     }
     if (e.key === "Enter") {
@@ -328,6 +570,11 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
   });
 
   resultsEl.addEventListener("click", (e) => {
+    const aiUrl = (e.target as HTMLElement).closest("[data-ai-url]") as HTMLElement | null;
+    if (aiUrl?.dataset.aiUrl) {
+      void api.openUrl(aiUrl.dataset.aiUrl).catch((err) => toast(String(err)));
+      return;
+    }
     const row = (e.target as HTMLElement).closest(".result") as HTMLElement | null;
     if (!row) return;
     const idx = Number(row.dataset.idx);
@@ -343,6 +590,7 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
   });
 
   resultsEl.addEventListener("mousemove", (e) => {
+    if (aiPanel) return;
     const row = (e.target as HTMLElement).closest(".result") as HTMLElement | null;
     if (!row) return;
     const idx = Number(row.dataset.idx);
@@ -360,8 +608,10 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
   await onEvent("launcher-shown", () => {
     input.value = "";
     files = [];
+    windows = [];
     calcDisplay = null;
     filesPending = false;
+    aiPanel = null;
     selected = 0;
     rebuild();
     void refreshIndex();
@@ -375,6 +625,10 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
     void refreshIndex();
   });
 
+  await onEvent("files-updated", () => {
+    if (input.value.trim()) scheduleFileSearch(input.value);
+  });
+
   await onEvent("settings-changed", (s: Settings) => {
     settings = s;
     applyAppTheme(s.theme);
@@ -385,6 +639,7 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
   settings = boot.settings;
   index = boot.index;
   indexUpdatedAt = boot.index_updated_at;
+  usage = boot.usage || { items: {} };
   applyAppTheme(settings.theme);
   watchSystemTheme(settings.theme, () => {
     if (settings) applyAppTheme(settings.theme);
