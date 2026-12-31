@@ -12,6 +12,7 @@ interface MockState {
   copied: string;
   hidden_at: string;
   usage: T.UsageFile;
+  aiHistory: T.AiHistoryEntry[];
 }
 
 const listeners = new Map<string, Set<(p: any) => void>>();
@@ -111,6 +112,7 @@ function seed(): MockState {
     copied: "",
     hidden_at: "",
     usage: { items: {} },
+    aiHistory: [],
   };
 }
 
@@ -124,6 +126,7 @@ function load(): MockState {
       parsed.settings.ai.mode = normalizeAiMode(parsed.settings.ai.mode);
       parsed.opened = parsed.opened || [];
       parsed.usage = parsed.usage || { items: {} };
+      parsed.aiHistory = Array.isArray(parsed.aiHistory) ? parsed.aiHistory : [];
       return parsed;
     }
   } catch {
@@ -260,7 +263,9 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       if (!instruction) throw new Error("要执行什么？在 do 后面输入指令");
       if (Array.from(instruction).length > 500) throw new Error("指令太长，最多 500 个字符");
       const mode = normalizeAiMode(s.settings.ai.mode);
-      const plan = mockPlanInstruction(instruction, s).join("\n");
+      const lines = mockPlanInstruction(instruction, s);
+      const plan = lines.join("\n");
+      const choice = mockChoice(instruction, lines);
       if (mode === "fast") {
         return {
           mode,
@@ -268,6 +273,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
           review: "快速模式：直接生成，未做复核",
           authorized: true,
           rounds: 1,
+          choice,
         } satisfies T.AiPlan;
       }
       return {
@@ -279,10 +285,32 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
             : "标准模式复核通过：计划满足需求，操作名与参数合法完整。",
         authorized: true,
         rounds: mode === "precise" ? 3 : 2,
+        choice,
       } satisfies T.AiPlan;
     }
-    case "ai_apply_launch":
-      return mockApplyPlan(s, String(args.plan || ""));
+    case "ai_apply_launch": {
+      const rawPlan = args.plan;
+      const planObj: T.AiPlan =
+        rawPlan && typeof rawPlan === "object"
+          ? (rawPlan as T.AiPlan)
+          : { mode: "", plan: String(rawPlan || ""), review: "", authorized: false, rounds: 0, choice: "" };
+      return mockApplyPlan(s, String(args.instruction || ""), planObj);
+    }
+    case "ai_history_list":
+      return s.aiHistory || [];
+    case "ai_history_undo": {
+      const id = String(args.id || "");
+      const list = s.aiHistory || [];
+      const entry = list.find((e) => e.id === id);
+      if (!entry) throw new Error("找不到这条操作记录");
+      if (entry.undone) throw new Error("这条记录已经撤回过了");
+      if (!entry.undoable) throw new Error("这类操作无法撤回，仅保留操作记录");
+      entry.undone = true;
+      entry.undo_note = "已撤回";
+      save(s);
+      emit("ai-history-updated");
+      return list;
+    }
     case "list_windows":
       return MOCK_WINDOWS;
     case "focus_window":
@@ -399,6 +427,38 @@ function normalizeAiMode(m: unknown): "fast" | "standard" | "precise" {
   return m === "fast" || m === "precise" ? m : "standard";
 }
 
+const AI_CHOICE_LABELS: Record<string, string> = {
+  open_app: "打开应用",
+  open_file: "打开文件/文件夹",
+  open_url: "打开网址",
+  search_web: "必应搜索",
+  calc: "计算",
+  settings: "打开设置",
+  system: "系统动作",
+  custom: "自定义命令",
+};
+
+/** mock 的主操作判定：按生成的 DSL 行和指令关键词映射，例如「打开设置」→ settings。 */
+function mockChoice(instruction: string, lines: string[]): string {
+  for (const line of lines) {
+    const op = line.trim().split(/\s+/)[0] || "";
+    if (op && op !== "hide" && AI_CHOICE_LABELS[op]) return op;
+  }
+  const t = instruction.trim();
+  if (/设置/.test(t) && /(打开|进入|开|去|显示|查看)/.test(t)) return "settings";
+  if (/计算|算一下/.test(t)) return "calc";
+  if (/锁屏|睡眠|休眠|回收站/.test(t)) return "system";
+  if (/自定义/.test(t)) return "custom";
+  if (/https?:\/\//i.test(t) || /打开网址|打开链接/.test(t)) return "open_url";
+  if (/搜索|搜一下|查询/.test(t)) return "search_web";
+  return "search_web";
+}
+
+function localStamp(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
 function mockPlanInstruction(instruction: string, s: MockState): string[] {
   const t = instruction.trim();
   const lines: string[] = [];
@@ -497,8 +557,10 @@ function parseMockDsl(text: string): { op: string; args: string[] }[] {
   return ops;
 }
 
-function mockApplyPlan(s: MockState, planText: string): T.AiApplyResult {
+function mockApplyPlan(s: MockState, instruction: string, planObj: T.AiPlan): T.AiApplyResult {
   if (!s.settings.ai.enabled) throw new Error("AI 智能增强未开启，请到 设置 → AI 智能增强 打开");
+  const planText = String(planObj.plan || "").trim();
+  if (!planText) throw new Error("操作计划是空的，请重新生成");
   const ops = parseMockDsl(planText);
   if (!ops.length) throw new Error("计划里没有可执行的操作");
   const messages: string[] = [];
@@ -579,7 +641,33 @@ function mockApplyPlan(s: MockState, planText: string): T.AiApplyResult {
       throw new Error(`第 ${i + 1} 条操作失败：${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  return { messages };
+  const now = new Date();
+  let ms = now.getTime();
+  let id = `h-${ms}`;
+  while ((s.aiHistory || []).some((e) => e.id === id)) {
+    ms++;
+    id = `h-${ms}`;
+  }
+  const entry: T.AiHistoryEntry = {
+    id,
+    at: localStamp(now),
+    instruction: Array.from(instruction.trim()).slice(0, 500).join(""),
+    mode: planObj.mode || "standard",
+    plan: planText,
+    review: planObj.review || "",
+    authorized: !!planObj.authorized,
+    rounds: Number(planObj.rounds) || 0,
+    choice: planObj.choice || "",
+    messages,
+    undoable: false,
+    undone: false,
+    undo_note: "打开应用/网页/系统动作无法撤回，仅保留操作记录",
+    undo_data: "",
+  };
+  s.aiHistory = [entry, ...(s.aiHistory || [])].slice(0, 100);
+  save(s);
+  emit("ai-history-updated");
+  return { messages, history_id: id };
 }
 
 function hotkeyErrors(hotkey: string): string[] {

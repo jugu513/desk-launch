@@ -108,6 +108,8 @@ pub fn run() {
             commands::ask_ai,
             commands::ai_plan_launch,
             commands::ai_apply_launch,
+            commands::ai_history_list,
+            commands::ai_history_undo,
             commands::list_windows,
             commands::focus_window,
             commands::system_action,

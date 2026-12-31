@@ -1,7 +1,7 @@
 import { api, onEvent } from "./api";
 import { APP_NAME, APP_VERSION, CHANGELOG, OTHER_WORKS, RELEASES_API, RELEASES_PAGE } from "./config";
 import { applyAppTheme } from "./theme";
-import type { DataUsage, Keyword, Settings } from "./types";
+import type { AiHistoryEntry, DataUsage, Keyword, Settings } from "./types";
 import { $, escapeHtml, formatBytes, formatDateTime, iconSvg, modalConfirm, toast } from "./ui";
 
 type STab = "general" | "search" | "keywords" | "ai" | "data" | "about";
@@ -12,6 +12,40 @@ const DEFAULT_KEYWORDS: Keyword[] = [
   { key: "bili", name: "B 站", url: "https://search.bilibili.com/all?keyword={q}" },
 ];
 
+function historyModeLabel(mode: string): string {
+  if (mode === "fast") return "快速";
+  if (mode === "precise") return "精准";
+  return "标准";
+}
+
+function briefText(text: string, max: number): string {
+  const chars = Array.from((text || "").trim());
+  if (chars.length <= max) return chars.join("");
+  return chars.slice(0, max).join("") + "…";
+}
+
+function historyRow(e: AiHistoryEntry): string {
+  const status = e.undone ? "已撤回" : "仅留痕";
+  const msg = (e.messages || []).join("；");
+  const btn = e.undone
+    ? `<button class="btn btn-sm" disabled>已撤回</button>`
+    : e.undoable
+      ? `<button class="btn btn-sm" data-undo-history="${escapeHtml(e.id)}">撤回</button>`
+      : `<button class="btn btn-sm" disabled title="${escapeHtml(e.undo_note || "这类操作无法撤回，仅保留操作记录")}">不可撤回</button>`;
+  return `<div class="ai-history-row" data-history-id="${escapeHtml(e.id)}">
+    <div class="ai-history-main">
+      <div class="ai-history-head">
+        <span class="ai-history-time">${escapeHtml(e.at)}</span>
+        <span class="ai-history-mode">${escapeHtml(historyModeLabel(e.mode))}</span>
+        <span class="ai-history-status${e.undone ? " undone" : ""}">${status}</span>
+      </div>
+      <div class="ai-history-ins">指令：${escapeHtml(briefText(e.instruction, 60) || "（空）")}</div>
+      <div class="ai-history-msg">结果：${escapeHtml(briefText(msg, 80) || "（无）")}</div>
+    </div>
+    ${btn}
+  </div>`;
+}
+
 export async function mountSettings(root: HTMLElement): Promise<void> {
   let settings: Settings | null = null;
   let usage: DataUsage | null = null;
@@ -19,6 +53,7 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
   let hotkeyErrors: string[] = [];
   let indexCount = 0;
   let indexUpdatedAt = "";
+  let aiHistory: AiHistoryEntry[] = [];
 
   root.innerHTML = `
     <div class="app-shell settings-shell">
@@ -50,9 +85,15 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
     render();
   }
 
+  async function refreshAiHistory(): Promise<void> {
+    aiHistory = await api.aiHistoryList().catch(() => aiHistory);
+    if (tab === "ai") render();
+  }
+
   function setTab(t: STab): void {
     tab = t;
     render();
+    if (t === "ai") void refreshAiHistory();
   }
 
   async function save(patch: Partial<Settings>, message?: string): Promise<boolean> {
@@ -150,6 +191,13 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
           <label>密钥<input type="password" id="ai-key" placeholder="留空用内置密钥" value="${escapeHtml(ai.api_key)}" /></label>
         </div>
         <p class="panel-sub">AI 智能增强只做纯文本对话，不读图片。密钥只存在本机 <code>settings.json</code>，备份和导出设置时会自动去掉密钥。网页搜索通过必应抓取搜索结果和网页正文，再交给 AI 智能增强归纳。</p>
+      </div>
+      <div class="panel">
+        <h3>操作记录</h3>
+        <p class="panel-sub">最近 10 条 <code>do 指令</code> 执行记录，保存在数据目录的 <code>ai-history.json</code>。打开应用 / 网页 / 系统动作无法撤回，仅留痕。</p>
+        <div class="ai-history" id="ai-history">
+          ${aiHistory.length ? aiHistory.slice(0, 10).map(historyRow).join("") : `<div class="muted-line">还没有操作记录。</div>`}
+        </div>
       </div>
       <div class="panel">
         <h3>怎么用</h3>
@@ -405,6 +453,21 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
       void api.openUrl(urlBtn.dataset.url).catch((err) => toast(String(err)));
       return;
     }
+    const undoHistory = t.closest("button[data-undo-history]") as HTMLElement | null;
+    if (undoHistory?.dataset.undoHistory) {
+      const hid = undoHistory.dataset.undoHistory;
+      void (async () => {
+        try {
+          aiHistory = await api.aiHistoryUndo(hid);
+          toast("已撤回");
+        } catch (err) {
+          toast(String(err));
+          aiHistory = await api.aiHistoryList().catch(() => aiHistory);
+        }
+        if (tab === "ai") render();
+      })();
+      return;
+    }
     const rmDir = t.closest("button[data-remove-dir]") as HTMLElement | null;
     if (rmDir?.dataset.removeDir) {
       const target = rmDir.dataset.removeDir;
@@ -642,6 +705,12 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
     indexCount = info.count;
     indexUpdatedAt = info.updated_at;
     if (tab === "search") render();
+  });
+  await onEvent("ai-history-updated", () => {
+    if (tab === "ai") void refreshAiHistory();
+  });
+  window.addEventListener("focus", () => {
+    if (tab === "ai") void refreshAiHistory();
   });
 
   await load();

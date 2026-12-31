@@ -128,6 +128,31 @@ const aiRs = read("src-tauri/src/ai.rs");
 check(aiRs.includes("spark-api-open.xf-yun.com"), "AI 内置接口是星火");
 check(aiRs.includes("BUILTIN_KEY_BYTES"), "AI 内置密钥存在");
 check(aiRs.includes("pub fn plan_with") && aiRs.includes("pub fn valid_mode"), "AI 具备计划生成与模式校验");
+check(aiRs.includes("pub fn choose_with") && aiRs.includes("pub fn run_choose"), "AI 具备严格选项选择与轮询");
+check(aiRs.includes("pub fn plan_with_validate") && aiRs.includes("pub fn run_plan_checked"), "AI 具备校验轮询的计划生成");
+check(aiRs.includes("只能从给定选项里选一个") && aiRs.includes("上次输出不合要求"), "AI 提示词严格约束并带反馈重试");
+const modelsRs = read("src-tauri/src/models.rs");
+check(
+  modelsRs.includes("AiHistoryEntry") && modelsRs.includes("history_id") && modelsRs.includes("pub choice: String"),
+  "模型含操作记录与主操作判定",
+);
+const storeRs = read("src-tauri/src/store.rs");
+check(
+  storeRs.includes("ai-history.json") && storeRs.includes("add_ai_history") && storeRs.includes("mark_ai_history_undone"),
+  "操作记录持久化到 ai-history.json",
+);
+const commandsRs = read("src-tauri/src/commands.rs");
+check(commandsRs.includes("ai_history_list") && commandsRs.includes("ai_history_undo"), "命令含操作记录查询与撤回");
+check(commandsRs.includes("本次主操作只允许使用"), "DSL 系统提示词注入主操作限制");
+check(readme.includes("操作记录") && readme.includes("仅留痕") && readme.includes("ai-history.json"), "README 写明操作记录与仅留痕");
+check(readmeEn.includes("ai-history.json") && readmeEn.includes("do instruction"), "README.en 写明操作记录");
+check(faq.includes("ai-history.json") && faq.includes("仅留痕"), "FAQ 写明操作记录与仅留痕");
+check(faq.includes("严格主操作选择") && faq.includes("轮询重试"), "FAQ 写明严格选择与轮询重试");
+const mockTs = read("src/mock.ts");
+check(
+  mockTs.includes("ai_history_list") && mockTs.includes("ai_history_undo") && mockTs.includes("history_id"),
+  "mock 实现操作记录命令",
+);
 const dslRs = read("src-tauri/src/dsl.rs");
 check(dslRs.includes("pub fn parse_plan") && dslRs.includes("pub fn apply_plan"), "DSL 解析与执行存在");
 check(!/支持作者|赞助|捐赠/.test(faq), "FAQ 不出现「支持作者 / 赞助 / 捐赠」");

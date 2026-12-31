@@ -54,6 +54,20 @@ function modeLabel(mode: string): string {
   return "标准";
 }
 
+function choiceLabel(choice: string): string {
+  const labels: Record<string, string> = {
+    open_app: "打开应用",
+    open_file: "打开文件/文件夹",
+    open_url: "打开网址",
+    search_web: "必应搜索",
+    calc: "计算",
+    settings: "打开设置",
+    system: "系统动作",
+    custom: "自定义命令",
+  };
+  return labels[choice] || choice || "未判定";
+}
+
 export async function mountLauncher(root: HTMLElement): Promise<void> {
   let settings: Settings | null = null;
   let index: IndexEntry[] = [];
@@ -166,7 +180,8 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
           <span class="ai-review-tag">${p.authorized ? "已授权" : "待确认"}</span>
           <span class="ai-review-text">${escapeHtml(p.review)}</span>
         </div>
-        <div class="ai-mode-tag">${escapeHtml(modeLabel(p.mode))}模式 · 调用 ${p.rounds} 次</div>`;
+        <div class="ai-choice-tag">AI 判定：${escapeHtml(choiceLabel(p.choice || ""))}</div>
+        <div class="ai-mode-tag">${escapeHtml(modeLabel(p.mode))}模式 · 共 ${p.rounds} 轮</div>`;
     } else if (aiPanel.mode === "summary" && aiPanel.summary) {
       const s = aiPanel.summary;
       body = `<div class="ai-text" id="ai-text">${escapeHtml(s.summary)}</div>
@@ -358,11 +373,11 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
   async function applyPlan(): Promise<void> {
     if (!aiPanel || aiPanel.mode !== "plan" || aiPanel.loading || !aiPanel.plan) return;
     const current = aiPanel;
-    const planText = aiPanel.plan.plan;
+    const plan = aiPanel.plan;
     current.loading = true;
     render();
     try {
-      const res = await api.aiApplyLaunch(planText);
+      const res = await api.aiApplyLaunch(current.query, plan);
       const msg = (res.messages || []).join("\n") || "已执行";
       toast(msg);
       await hide();

@@ -83,11 +83,51 @@ pub struct AiPlan {
     pub review: String,
     pub authorized: bool,
     pub rounds: u32,
+    /// 严格选出的主操作代号（open_app / open_file / open_url / ...）
+    #[serde(default)]
+    pub choice: String,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct AiApplyResult {
     pub messages: Vec<String>,
+    #[serde(default)]
+    pub history_id: String,
+}
+
+/// AI 智能增强执行启动器操作留下的记录（数据目录 ai-history.json）。
+/// 打开应用 / 网页 / 系统动作无法撤回，只留痕（undoable=false）。
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct AiHistoryEntry {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub at: String,
+    #[serde(default)]
+    pub instruction: String,
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub plan: String,
+    #[serde(default)]
+    pub review: String,
+    #[serde(default)]
+    pub authorized: bool,
+    #[serde(default)]
+    pub rounds: u32,
+    #[serde(default)]
+    pub choice: String,
+    #[serde(default)]
+    pub messages: Vec<String>,
+    #[serde(default)]
+    pub undoable: bool,
+    #[serde(default)]
+    pub undone: bool,
+    #[serde(default)]
+    pub undo_note: String,
+    /// 可撤回操作的内部数据（JSON 字符串），启动类操作为空
+    #[serde(default)]
+    pub undo_data: String,
 }
 
 /// 自定义命令：在启动器里按名字搜到，回车用系统命令运行。

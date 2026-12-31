@@ -224,6 +224,8 @@ try {
   check((await page.locator(".ai-review").count()) === 1, "计划面板显示复核区");
   check(((await page.locator(".ai-review").textContent()) || "").includes("已授权"), "标准模式计划复核已授权");
   check(((await page.locator(".ai-mode-tag").textContent()) || "").includes("标准"), "计划面板显示模式标签");
+  check(((await page.locator(".ai-mode-tag").textContent()) || "").includes("轮"), "计划面板显示轮数");
+  check(((await page.locator(".ai-choice-tag").textContent()) || "").includes("AI 判定：打开设置"), "计划面板显示 AI 判定");
   check(((await page.locator("#foot-hint").textContent()) || "").includes("Enter 确认执行"), "计划面板底部提示确认执行");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(300);
@@ -232,6 +234,12 @@ try {
   check(!!planOpen && planOpen.kind === "settings", "确认执行计划打开设置");
   check(((await page.locator("#app-toast").textContent()) || "").includes("已打开设置"), "执行计划后提示结果");
   check(!!st.hidden_at, "执行计划后隐藏启动器");
+  check(Array.isArray(st.aiHistory) && st.aiHistory.length >= 1, "执行计划后写入操作记录");
+  check(
+    st.aiHistory[0].undoable === false && st.aiHistory[0].instruction === "打开设置" && st.aiHistory[0].choice === "settings",
+    "操作记录标记为不可撤回并含主操作判定",
+  );
+  check(((st.aiHistory[0].undo_note || "").includes("无法撤回")), "操作记录含不可撤回说明");
 
   await page.fill("#q", "w 便签");
   await page.waitForSelector('.result[data-kind="window"]', { timeout: 3000 });
@@ -390,9 +398,16 @@ try {
   // AI 智能增强页
   await settings.click('.nav-item[data-tab="ai"]');
   await settings.waitForSelector("#ai-base");
+  await settings.waitForSelector(".ai-history-row");
   check(((await settings.locator('.nav-item[data-tab="ai"]').textContent()) || "").includes("AI 智能增强"), "设置导航为 AI 智能增强");
   check(((await settings.locator(".topbar h1").textContent()) || "").includes("AI 智能增强"), "设置页标题为 AI 智能增强");
   check((await settings.locator("#ai-mode-seg .seg-btn").count()) === 3, "AI 智能增强有三档模式");
+  const historyText = (await settings.locator(".ai-history").textContent()) || "";
+  check(historyText.includes("仅留痕"), "设置页操作记录显示仅留痕");
+  check(historyText.includes("打开设置") && historyText.includes("已打开设置"), "设置页操作记录显示指令与消息摘要");
+  check(historyText.includes("标准"), "设置页操作记录显示模式");
+  check((await settings.locator(".ai-history-row button[data-undo-history]").count()) === 0, "不可撤回条目没有可点的撤回按钮");
+  check((await settings.locator(".ai-history-row button[disabled]").count()) >= 1, "不可撤回条目禁用撤回按钮");
   await settings.click('[data-ai-mode="precise"]');
   await settings.click("#save-ai");
   await settings.waitForTimeout(250);

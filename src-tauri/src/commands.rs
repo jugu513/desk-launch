@@ -432,6 +432,55 @@ pub fn build_plan_system(index: &[IndexEntry], custom_names: &[String]) -> Strin
     out
 }
 
+/// 启动类指令允许的主操作：代号 + 中文说明。
+pub const LAUNCH_CHOICES: [(&str, &str); 8] = [
+    ("open_app", "打开应用"),
+    ("open_file", "打开文件/文件夹"),
+    ("open_url", "打开网址"),
+    ("search_web", "必应搜索"),
+    ("calc", "计算"),
+    ("settings", "打开设置"),
+    ("system", "系统动作"),
+    ("custom", "自定义命令"),
+];
+
+fn dsl_op_name(op: &dsl::DslOp) -> &'static str {
+    match op {
+        dsl::DslOp::OpenApp(_) => "open_app",
+        dsl::DslOp::OpenFile(_) => "open_file",
+        dsl::DslOp::OpenUrl(_) => "open_url",
+        dsl::DslOp::SearchWeb(_) => "search_web",
+        dsl::DslOp::Calc(_) => "calc",
+        dsl::DslOp::Settings => "settings",
+        dsl::DslOp::Hide => "hide",
+        dsl::DslOp::System(_) => "system",
+        dsl::DslOp::Custom(_) => "custom",
+    }
+}
+
+/// 校验主操作：只能使用选中的 op（可附加 hide），且计划要能解析。
+pub fn validate_launch_plan(choice: &str, plan: &str) -> Result<(), String> {
+    let ops = dsl::parse_plan(plan).map_err(|e| format!("DSL 解析失败：{e}"))?;
+    if ops.is_empty() {
+        return Err("计划里没有可执行的操作".into());
+    }
+    let mut has_main = false;
+    for op in &ops {
+        if matches!(op, dsl::DslOp::Hide) {
+            continue;
+        }
+        let name = dsl_op_name(op);
+        if name != choice {
+            return Err(format!("只能使用 {choice}（可附加 hide），不能用 {name}"));
+        }
+        has_main = true;
+    }
+    if !has_main {
+        return Err(format!("计划里缺少 {choice} 操作"));
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn ai_plan_launch(app: AppHandle, instruction: String) -> Result<AiPlan, String> {
     let ins = instruction.trim().to_string();
@@ -458,11 +507,23 @@ pub async fn ai_plan_launch(app: AppHandle, instruction: String) -> Result<AiPla
             .unwrap_or_default();
         (ai_settings, index_entries, custom_names)
     };
-    let system = build_plan_system(&index_entries, &custom_names);
-    let user = format!("用户需求：{ins}");
-    tauri::async_runtime::spawn_blocking(move || ai::run_plan(&ai_settings, &system, &user))
-        .await
-        .map_err(|e| format!("生成操作计划失败: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        let question = format!("用户指令：{ins}");
+        let (choice, _) = ai::run_choose(&ai_settings, &question, &LAUNCH_CHOICES)?;
+        let mut system = build_plan_system(&index_entries, &custom_names);
+        system.push_str(&format!(
+            "\n本次主操作只允许使用 {choice}（可附加 hide）。\n"
+        ));
+        let user = format!("用户需求：{ins}");
+        let choice_for_validate = choice.clone();
+        let mut plan = ai::run_plan_checked(&ai_settings, &system, &user, move |p| {
+            validate_launch_plan(&choice_for_validate, &p.plan)
+        })?;
+        plan.choice = choice;
+        Ok::<AiPlan, String>(plan)
+    })
+    .await
+    .map_err(|e| format!("生成操作计划失败: {e}"))?
 }
 
 struct TauriRunner<'a> {
@@ -506,8 +567,13 @@ impl PlanRunner for TauriRunner<'_> {
 pub fn ai_apply_launch(
     app: AppHandle,
     state: State<'_, AppState>,
-    plan: String,
+    instruction: String,
+    plan: AiPlan,
 ) -> Result<AiApplyResult, String> {
+    let plan_text = plan.plan.trim().to_string();
+    if plan_text.is_empty() {
+        return Err("操作计划是空的，请重新生成".into());
+    }
     let (index_entries, custom_commands) = {
         let store = lock_store(&state)?;
         let custom_commands = store.settings.custom_commands.clone();
@@ -523,8 +589,47 @@ pub fn ai_apply_launch(
         custom_commands: &custom_commands,
     };
     let runner = TauriRunner { app: &app };
-    let messages = dsl::apply_plan(&plan, &ctx, &runner)?;
-    Ok(AiApplyResult { messages })
+    let messages = dsl::apply_plan(&plan_text, &ctx, &runner)?;
+    let now = chrono::Local::now();
+    let id = format!("h-{}", now.timestamp_millis());
+    let entry = AiHistoryEntry {
+        id: id.clone(),
+        at: now.format("%Y-%m-%d %H:%M:%S").to_string(),
+        instruction: instruction.trim().chars().take(500).collect(),
+        mode: plan.mode.clone(),
+        plan: plan_text,
+        review: plan.review.clone(),
+        authorized: plan.authorized,
+        rounds: plan.rounds,
+        choice: plan.choice.clone(),
+        messages: messages.clone(),
+        undoable: false,
+        undone: false,
+        undo_note: "打开应用/网页/系统动作无法撤回，仅保留操作记录".into(),
+        undo_data: String::new(),
+    };
+    {
+        let mut store = lock_store(&state)?;
+        store.add_ai_history(entry)?;
+    }
+    let _ = app.emit("ai-history-updated", ());
+    Ok(AiApplyResult {
+        messages,
+        history_id: id,
+    })
+}
+
+#[tauri::command]
+pub fn ai_history_list(state: State<'_, AppState>) -> Result<Vec<AiHistoryEntry>, String> {
+    let store = lock_store(&state)?;
+    Ok(store.list_ai_history())
+}
+
+#[tauri::command]
+pub fn ai_history_undo(state: State<'_, AppState>, id: String) -> Result<Vec<AiHistoryEntry>, String> {
+    let mut store = lock_store(&state)?;
+    store.mark_ai_history_undone(&id, "已撤回")?;
+    Ok(store.list_ai_history())
 }
 
 #[tauri::command]
@@ -611,5 +716,29 @@ mod tests {
         let prompt = build_plan_system(&[], &[]);
         assert!(prompt.contains("暂无索引应用"));
         assert!(prompt.contains("（无）"));
+    }
+
+    #[test]
+    fn launch_choices_cover_dsl_ops() {
+        let keys: Vec<&str> = LAUNCH_CHOICES.iter().map(|(k, _)| *k).collect();
+        assert_eq!(
+            keys,
+            vec!["open_app", "open_file", "open_url", "search_web", "calc", "settings", "system", "custom"]
+        );
+        assert_eq!(LAUNCH_CHOICES[5].1, "打开设置");
+    }
+
+    #[test]
+    fn validate_launch_plan_enforces_choice_and_allows_hide() {
+        assert!(validate_launch_plan("settings", "settings\nhide").is_ok());
+        assert!(validate_launch_plan("open_app", "open_app \"微信\"\nhide").is_ok());
+        let err = validate_launch_plan("settings", "open_app \"微信\"").unwrap_err();
+        assert!(err.contains("只能使用 settings"), "{err}");
+        let err = validate_launch_plan("settings", "hide").unwrap_err();
+        assert!(err.contains("缺少 settings"), "{err}");
+        let err = validate_launch_plan("open_app", "open_app").unwrap_err();
+        assert!(err.contains("DSL 解析失败"), "{err}");
+        let err = validate_launch_plan("open_url", "open_url \"ftp://a\"").unwrap_err();
+        assert!(err.contains("http/https"), "{err}");
     }
 }
