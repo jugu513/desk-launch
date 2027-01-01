@@ -91,7 +91,7 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
       <div class="palette">
         <div class="palette-input-row">
           <span class="palette-mark">${iconSvg("search", 18)}</span>
-          <input id="q" class="palette-input" type="text" placeholder="搜索应用、文件、算式；? 关键词 总结，do 指令 让 AI 智能增强执行" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          <input id="q" class="palette-input" type="text" placeholder="搜索应用、文件、算式；? 关键词 总结网页，do 指令 执行操作" autocomplete="off" autocapitalize="off" spellcheck="false" />
           <span class="palette-esc">Esc</span>
         </div>
         <div class="results" id="results"></div>
@@ -123,9 +123,9 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
       }
       hint.textContent = parts.join(" · ");
       status.textContent = aiPanel.summary?.ai_builtin
-        ? `AI 智能增强：内置模型 ${aiPanel.summary.model}`
+        ? `内置模型 ${aiPanel.summary.model}`
         : aiPanel.summary
-          ? `AI 智能增强：${aiPanel.summary.model}`
+          ? `${aiPanel.summary.model}`
           : "AI 智能增强";
       return;
     }
@@ -145,13 +145,13 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
     if (!q) {
       if (index.length) {
         return `<div class="empty-title">输入应用名、文件名或算式</div>
-          <div class="empty-sub">例如：微信、wx、周报、12*(3+4)、? tauri 2、bd 天气</div>`;
+          <div class="empty-sub">例如：微信、wx、周报、12*(3+4)、? tauri 2、do 打开设置</div>`;
       }
       return `<div class="empty-title">还没有索引到应用</div>
         <div class="empty-sub">输入「重建索引」回车，或到设置里看看</div>`;
     }
     return `<div class="empty-title">没有找到「${escapeHtml(q)}」</div>
-      <div class="empty-sub">试试 bd 关键词 用百度搜索，? 关键词 搜网页并总结，do 指令 让 AI 智能增强执行，或输入算式直接计算</div>`;
+      <div class="empty-sub">试试 bd 关键词 搜索、? 关键词 总结网页、do 指令 执行操作，或直接输入算式</div>`;
   }
 
   function renderAi(): void {
@@ -160,8 +160,8 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
       aiPanel.mode === "summary"
         ? `搜网页并总结「${aiPanel.query}」`
         : aiPanel.mode === "plan"
-          ? `让 AI 智能增强执行「${aiPanel.query}」`
-          : `问 AI 智能增强「${aiPanel.query}」`;
+          ? `执行「${aiPanel.query}」`
+          : `提问「${aiPanel.query}」`;
     let body = "";
     if (aiPanel.loading) {
       const loadingText =
@@ -177,11 +177,11 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
       const p = aiPanel.plan;
       body = `<pre class="ai-plan">${escapeHtml(p.plan)}</pre>
         <div class="ai-review ${p.authorized ? "ok" : "pending"}">
-          <span class="ai-review-tag">${p.authorized ? "已授权" : "待确认"}</span>
+          <span class="ai-review-tag">${p.authorized ? "检查通过" : "需确认"}</span>
           <span class="ai-review-text">${escapeHtml(p.review)}</span>
         </div>
-        <div class="ai-choice-tag">AI 判定：${escapeHtml(choiceLabel(p.choice || ""))}</div>
-        <div class="ai-mode-tag">${escapeHtml(modeLabel(p.mode))}模式 · 共 ${p.rounds} 轮</div>`;
+        <div class="ai-choice-tag">主操作：${escapeHtml(choiceLabel(p.choice || ""))} · ${p.rounds} 轮</div>
+        <div class="ai-mode-tag">${escapeHtml(modeLabel(p.mode))}模式</div>`;
     } else if (aiPanel.mode === "summary" && aiPanel.summary) {
       const s = aiPanel.summary;
       body = `<div class="ai-text" id="ai-text">${escapeHtml(s.summary)}</div>
@@ -344,7 +344,7 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
     const mode = item.aiMode || "summary";
     const query = item.aiQuery || "";
     if (!settings?.ai?.enabled) {
-      toast("AI 智能增强未开启，请到 设置 → AI 智能增强 打开");
+      toast("AI 智能增强未开启，请先到设置里开启");
       return;
     }
     aiPanel = { mode, query, loading: true };
@@ -468,7 +468,7 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
       return;
     }
     if (item.kind === "ai") {
-      await copyResult(aiText(), "已复制 AI 智能增强内容");
+      await copyResult(aiText(), "已复制");
     }
   }
 

@@ -66,6 +66,7 @@ try {
   attach(page, "launcher");
   await page.goto(`${BASE}/?view=launcher`);
   await page.waitForSelector(".result");
+  check(((await page.getAttribute("#q", "placeholder")) || "").includes("do 指令 执行操作"), "启动器 placeholder 文案简洁");
   check((await page.locator(".result").count()) >= 19, "启动器加载应用索引和内置命令");
   check(((await page.locator("#foot-status").textContent()) || "").includes("应用 16 个"), "底部显示索引数量");
   check((await page.locator(".result[data-kind=command]").count()) === 7, "空输入时显示 7 个内置命令");
@@ -140,6 +141,10 @@ try {
   await page.waitForTimeout(200);
   check((await page.locator(".result.is-calc").count()) === 0, "纯数字不当作算式");
 
+  await page.fill("#q", "zzzzzzzz");
+  await page.waitForSelector(".empty-sub");
+  check(((await page.locator(".empty-sub").textContent()) || "").includes("试试 bd 关键词 搜索"), "空状态提示简洁");
+
   await page.fill("#q", "12*(3+4)");
   await page.waitForSelector(".result.is-calc");
   await hideToast(page);
@@ -207,7 +212,7 @@ try {
 
   await page.fill("#q", "ai 你好");
   await page.waitForSelector('.result[data-kind="ai"]');
-  check(((await page.locator(".result-title").first().textContent()) || "").includes("问 AI 智能增强"), "ai 前缀出现问答项");
+  check(((await page.locator(".result-title").first().textContent()) || "").includes("提问「你好」"), "ai 前缀出现问答项");
   await page.keyboard.press("Enter");
   await page.waitForSelector(".ai-panel .ai-text");
   check(((await page.locator(".ai-text").textContent()) || "").includes("你好"), "AI 智能增强问答显示回答");
@@ -216,16 +221,15 @@ try {
 
   await page.fill("#q", "do 打开设置");
   await page.waitForSelector('.result[data-kind="ai"]');
-  check(((await page.locator(".result-title").first().textContent()) || "").includes("让 AI 智能增强执行「打开设置」"), "do 前缀出现操作计划项");
+  check(((await page.locator(".result-title").first().textContent()) || "").includes("执行「打开设置」"), "do 前缀出现操作计划项");
   await page.keyboard.press("Enter");
   await page.waitForSelector(".ai-panel .ai-plan");
   const planText = (await page.locator(".ai-plan").textContent()) || "";
   check(planText.includes("settings"), "do 打开设置 生成含 settings 的计划");
   check((await page.locator(".ai-review").count()) === 1, "计划面板显示复核区");
-  check(((await page.locator(".ai-review").textContent()) || "").includes("已授权"), "标准模式计划复核已授权");
+  check(((await page.locator(".ai-review").textContent()) || "").includes("检查通过"), "标准模式计划复核检查通过");
   check(((await page.locator(".ai-mode-tag").textContent()) || "").includes("标准"), "计划面板显示模式标签");
-  check(((await page.locator(".ai-mode-tag").textContent()) || "").includes("共 3 轮"), "计划面板显示轮数（含选择轮共 3 轮）");
-  check(((await page.locator(".ai-choice-tag").textContent()) || "").includes("AI 判定：打开设置"), "计划面板显示 AI 判定");
+  check(((await page.locator(".ai-choice-tag").textContent()) || "").includes("主操作：打开设置 · 3 轮"), "计划面板显示主操作与轮数（含选择轮共 3 轮）");
   check(((await page.locator("#foot-hint").textContent()) || "").includes("Enter 确认执行"), "计划面板底部提示确认执行");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(300);
@@ -420,6 +424,8 @@ try {
   await settings.waitForSelector(".ai-history-row");
   check(((await settings.locator('.nav-item[data-tab="ai"]').textContent()) || "").includes("AI 智能增强"), "设置导航为 AI 智能增强");
   check(((await settings.locator(".topbar h1").textContent()) || "").includes("AI 智能增强"), "设置页标题为 AI 智能增强");
+  check(((await settings.locator("#save-ai").textContent()) || "") === "保存设置", "AI 页签保存按钮为保存设置");
+  check(((await settings.locator(".switch-row b").first().textContent()) || "") === "启用", "AI 页签开关标签为启用");
   check((await settings.locator("#ai-mode-seg .seg-btn").count()) === 3, "AI 智能增强有三档模式");
   const historyText = (await settings.locator(".ai-history").textContent()) || "";
   check(historyText.includes("仅留痕"), "设置页操作记录显示仅留痕");

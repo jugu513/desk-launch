@@ -243,13 +243,13 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
         .map((x) => x.f);
     }
     case "summarize_web": {
-      if (!s.settings.ai.enabled) throw new Error("AI 智能增强未开启，请到 设置 → AI 智能增强 打开");
+      if (!s.settings.ai.enabled) throw new Error("AI 智能增强未开启，请先到设置里开启");
       ensureAiCredentials(s.settings.ai);
       const query = String(args.query || "").trim();
       if (!query) throw new Error("要总结什么？在 ? 后面输入关键词");
       return {
         query,
-        summary: `（浏览器预览）这里是「${query}」的网页搜索结果总结：\n1. 要点一：抓取搜索结果和网页正文后归纳。\n2. 要点二：真实运行时由 AI 智能增强接口返回，纯文本、不读图。\n3. 要点三：下面列出参考来源，点一下用浏览器打开。`,
+        summary: `（浏览器预览）「${query}」的示例总结：\n1. 这里演示网页总结的排版，真实运行时由接口返回内容。\n2. 总结只依据抓到的网页正文，纯文本、不读图。\n3. 下面是参考来源，点一下用浏览器打开。`,
         sources: [
           { title: `${query} - 搜索结果`, url: `https://cn.bing.com/search?q=${encodeURIComponent(query)}`, snippet: "在必应里查看全部结果" },
           { title: "示例来源", url: "https://example.com/", snippet: "示例网页摘要" },
@@ -259,14 +259,14 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       } satisfies T.SummaryResult;
     }
     case "ask_ai": {
-      if (!s.settings.ai.enabled) throw new Error("AI 智能增强未开启，请到 设置 → AI 智能增强 打开");
+      if (!s.settings.ai.enabled) throw new Error("AI 智能增强未开启，请先到设置里开启");
       ensureAiCredentials(s.settings.ai);
       const q = String(args.question || "").trim();
       if (!q) throw new Error("要问什么？在 ai 后面输入问题");
-      return `（浏览器预览）AI 智能增强对「${q}」的回答：这是纯文本对话的示例回复。`;
+      return `（浏览器预览）关于「${q}」的示例回答：这里是纯文本对话的预览内容。`;
     }
     case "ai_plan_launch": {
-      if (!s.settings.ai.enabled) throw new Error("AI 智能增强未开启，请到 设置 → AI 智能增强 打开");
+      if (!s.settings.ai.enabled) throw new Error("AI 智能增强未开启，请先到设置里开启");
       const instruction = String(args.instruction || "").trim();
       if (!instruction) throw new Error("要执行什么？在 do 后面输入指令");
       if (Array.from(instruction).length > 500) throw new Error("指令太长，最多 500 个字符");
@@ -595,7 +595,7 @@ function parseMockDsl(text: string): { op: string; args: string[] }[] {
 }
 
 function mockApplyPlan(s: MockState, instruction: string, planObj: T.AiPlan): T.AiApplyResult {
-  if (!s.settings.ai.enabled) throw new Error("AI 智能增强未开启，请到 设置 → AI 智能增强 打开");
+  if (!s.settings.ai.enabled) throw new Error("AI 智能增强未开启，请先到设置里开启");
   const planText = String(planObj.plan || "").trim();
   if (!planText) throw new Error("操作计划是空的，请重新生成");
   const ops = parseMockDsl(planText);

@@ -99,7 +99,7 @@ export interface AiPrefix {
   query: string;
 }
 
-/** 识别 AI 智能增强前缀：? 关键词 = 搜网页并总结；ai 问题 / 问 问题 = 直接问 AI 智能增强。 */
+/** 识别 AI 智能增强前缀：? 关键词 = 搜网页并总结；ai 问题 / 问 问题 = 直接提问。 */
 export function parseAiPrefix(input: string): AiPrefix | null {
   const s = input.trim();
   const m = /^(?:([?？])\s*|(ai|AI|问)\s+)([\s\S]+)$/.exec(s);
@@ -240,7 +240,7 @@ export function buildResults(input: BuildInput): ResultItem[] {
       items.push({
         id: `ai:plan:${enhance.instruction}`,
         kind: "ai",
-        title: `让 AI 智能增强执行「${enhance.instruction}」`,
+        title: `执行「${enhance.instruction}」`,
         subtitle: "生成操作计划，确认后执行",
         badge: "AI 智能增强",
         icon: "ai",
@@ -255,8 +255,8 @@ export function buildResults(input: BuildInput): ResultItem[] {
       items.push({
         id: `ai:${aiPrefix.mode}:${aiPrefix.query}`,
         kind: "ai",
-        title: isSummary ? `搜网页并总结「${aiPrefix.query}」` : `问 AI 智能增强「${aiPrefix.query}」`,
-        subtitle: isSummary ? "抓取搜索结果和网页正文，让 AI 智能增强归纳要点" : "直接问 AI 智能增强，纯文本回答",
+        title: isSummary ? `搜网页并总结「${aiPrefix.query}」` : `提问「${aiPrefix.query}」`,
+        subtitle: isSummary ? "抓取搜索结果和网页正文，归纳要点" : "直接提问，纯文本回答",
         badge: "AI 智能增强",
         icon: "ai",
         score: 9000,
@@ -281,7 +281,7 @@ export function buildResults(input: BuildInput): ResultItem[] {
           id: `ai:summary:${kw.term}`,
           kind: "ai",
           title: `搜网页并总结「${kw.term}」`,
-          subtitle: "抓取搜索结果和网页正文，让 AI 智能增强归纳要点",
+          subtitle: "抓取搜索结果和网页正文，归纳要点",
           badge: "AI 智能增强",
           icon: "ai",
           score: 4900,

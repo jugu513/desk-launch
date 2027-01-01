@@ -180,7 +180,7 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
           <span class="muted-line">480 ~ 900</span>
         </div>
         <p class="panel-sub">在启动器里：<code>↑↓</code> 选择，<code>Enter</code> 打开，<code>Tab</code> 打开所在位置或复制链接，<code>Ctrl+D</code> 置顶 / 取消置顶，<code>Ctrl+Enter</code> 同 <code>Tab</code>。</p>
-        <p class="panel-sub">快捷前缀：<code>? 关键词</code> 搜网页并让 AI 智能增强总结，<code>ai 问题</code> 直接问 AI 智能增强，<code>do 指令</code>（也可 <code>做 指令</code>、<code>执行 指令</code>）让 AI 智能增强生成启动器操作计划，复核授权后回车确认执行，<code>w 标题</code> 切换已打开的窗口。</p>
+        <p class="panel-sub">快捷前缀：<code>? 关键词</code> 搜网页并总结，<code>ai 问题</code> 直接提问，<code>do 指令</code>（也可 <code>做 指令</code>、<code>执行 指令</code>）生成启动器操作计划，确认后执行，<code>w 标题</code> 切换已打开的窗口。</p>
       </div>`;
   }
 
@@ -188,10 +188,10 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
     const ai = settings!.ai || { enabled: true, base_url: "", model: "", api_key: "", mode: "standard" };
     const mode = ai.mode === "fast" || ai.mode === "precise" ? ai.mode : "standard";
     content.innerHTML = `
-      <header class="topbar"><div><h1>AI 智能增强</h1><p class="sub">网页搜索总结、问答与启动器操作计划，纯文本对话</p></div>
-        <div class="toolbar"><button class="btn btn-primary" id="save-ai">保存 AI 智能增强设置</button></div></header>
+      <header class="topbar"><div><h1>AI 智能增强</h1><p class="sub">网页总结、问答与操作计划，纯文本对话</p></div>
+        <div class="toolbar"><button class="btn btn-primary" id="save-ai">保存设置</button></div></header>
       <div class="panel">
-        <label class="switch-row"><div><b>启用 AI 智能增强</b><span>关闭后 <code>? 关键词</code>、<code>ai 问题</code> 和 <code>do 指令</code> 不会出现</span></div>
+        <label class="switch-row"><div><b>启用</b><span>关闭后 <code>? 关键词</code>、<code>ai 问题</code> 和 <code>do 指令</code> 不会出现</span></div>
           <input type="checkbox" id="ai-enabled" ${ai.enabled ? "checked" : ""} /></label>
       </div>
       <div class="panel">
@@ -206,13 +206,13 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
       </div>
       <div class="panel">
         <h3>接口</h3>
-        <p class="panel-sub">默认用内置免费模型（讯飞星火 <code>lite</code>），和北风、微信读书个人版共用同一套配置，不用填任何东西就能用。想换成自己的模型，把下面三项填上即可（OpenAI 兼容的 <code>/chat/completions</code> 接口）。接口地址只允许 <code>https://</code>，本机调试可用 <code>http://localhost</code> 或 <code>http://127.0.0.1</code>。</p>
+        <p class="panel-sub">默认用内置免费模型（讯飞星火 <code>lite</code>），和北风、微信读书个人版共用同一套配置，无需填写。想换成自己的模型，填下面三项即可（OpenAI 兼容的 <code>/chat/completions</code> 接口）。接口地址只允许 <code>https://</code>，本机调试可用 <code>http://localhost</code> 或 <code>http://127.0.0.1</code>。</p>
         <div class="form-grid">
           <label>接口地址<input type="text" id="ai-base" placeholder="留空用内置：https://spark-api-open.xf-yun.com/v1" value="${escapeHtml(ai.base_url)}" /></label>
           <label>模型<input type="text" id="ai-model" placeholder="留空用内置：lite" value="${escapeHtml(ai.model)}" /></label>
           <label>密钥<input type="password" id="ai-key" placeholder="留空用内置密钥" value="${escapeHtml(ai.api_key)}" /></label>
         </div>
-        <p class="panel-sub">AI 智能增强只做纯文本对话，不读图片。密钥只存在本机 <code>settings.json</code>，备份和导出设置时会自动去掉密钥。网页搜索通过必应抓取搜索结果和网页正文，再交给 AI 智能增强归纳。</p>
+        <p class="panel-sub">只做纯文本对话，不读图片。密钥只存在本机 <code>settings.json</code>，备份和导出设置时会自动去掉密钥。网页搜索通过必应抓取搜索结果和网页正文，再归纳要点。</p>
       </div>
       <div class="panel">
         <h3>操作记录</h3>
@@ -223,7 +223,7 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
       </div>
       <div class="panel">
         <h3>怎么用</h3>
-        <p class="panel-sub">在启动器里输入 <code>? 关键词</code> 回车：抓取搜索结果和网页正文并总结要点；<code>ai 问题</code> 直接问 AI 智能增强；输入 <code>do 指令</code>（也可 <code>做 指令</code>、<code>执行 指令</code>）让 AI 智能增强生成启动器操作计划，复核授权后回车确认执行；<code>bd 关键词</code> 这类关键词搜索也会多出一条「搜网页并总结」。</p>
+        <p class="panel-sub">在启动器里输入 <code>? 关键词</code> 回车：抓取搜索结果和网页正文并总结要点；<code>ai 问题</code> 直接提问；输入 <code>do 指令</code>（也可 <code>做 指令</code>、<code>执行 指令</code>）生成启动器操作计划，确认后执行；<code>bd 关键词</code> 这类关键词搜索也会多出一条「搜网页并总结」。</p>
       </div>`;
   }
 
@@ -324,7 +324,7 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
           <button class="btn" id="clear-cache">清理 WebView 缓存</button>
           <button class="btn" id="clear-usage">清空使用记录</button>
         </div>
-        <p class="panel-sub">每天自动备份一次设置，保留最近 ${s.backup_keep} 份。备份和导出都在本机，不带 AI 智能增强密钥和任何账号信息。</p>
+        <p class="panel-sub">每天自动备份一次设置，保留最近 ${s.backup_keep} 份。备份和导出都在本机，不带密钥和任何账号信息。</p>
       </div>
       <div class="panel">
         <h3>修改数据文件夹</h3>
@@ -348,7 +348,7 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
         <div class="toolbar"><button class="btn" id="check-update">检查更新</button></div></header>
       <div class="panel">
         <h3>${APP_NAME}</h3>
-        <p class="panel-sub">按热键唤起的启动器：搜应用和文件（支持拼音首字母）、算算式、用关键词搜索网页、搜网页并让 AI 智能增强总结、do 指令生成操作计划、切换窗口。绿色版，不装服务，不写注册表。</p>
+        <p class="panel-sub">按热键唤起的启动器：搜应用和文件（支持拼音首字母）、算算式、用关键词搜索网页、搜网页并总结、do 指令生成操作计划、切换窗口。绿色版，不装服务，不写注册表。</p>
         <div class="update-result" id="update-result"></div>
       </div>
       <div class="panel">
@@ -674,7 +674,7 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
         toast(err);
         return;
       }
-      void save({ ai: { enabled, base_url, model, api_key, mode } }, "AI 智能增强设置已保存");
+      void save({ ai: { enabled, base_url, model, api_key, mode } }, "设置已保存");
       return;
     }
     if (id === "save-launcher-width") {

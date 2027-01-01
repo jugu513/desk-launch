@@ -189,6 +189,58 @@ check(
 );
 check(mockTs.includes("清空回收站请手动操作，AI 计划不支持") && !mockTs.includes("system recycle"), "mock 拒绝 AI 计划清空回收站");
 check(mockTs.includes("rounds: 1 + chooseRounds"), "mock 轮数计入主操作选择");
+// 界面统一与文案精修
+const launcherTs = read("src/launcher.ts");
+const searchTs = read("src/search.ts");
+const stylesCss = read("src/styles.css");
+check(
+  stylesCss.includes("--font-mono") &&
+    stylesCss.includes("--radius-sm: 6px") &&
+    stylesCss.includes("--radius: 10px") &&
+    stylesCss.includes("--radius-lg: 12px") &&
+    stylesCss.includes("--shadow-modal"),
+  "共享样式变量统一",
+);
+check(
+  stylesCss.includes("::-webkit-scrollbar { width: 8px; height: 8px; }") &&
+    stylesCss.includes(".modal-box") &&
+    stylesCss.includes("width: min(420px, calc(100vw - 32px))"),
+  "滚动条与弹窗样式统一",
+);
+check(
+  launcherTs.includes("搜索应用、文件、算式；? 关键词 总结网页，do 指令 执行操作") &&
+    launcherTs.includes("试试 bd 关键词 搜索、? 关键词 总结网页、do 指令 执行操作，或直接输入算式"),
+  "启动器 placeholder 与空状态文案",
+);
+check(
+  launcherTs.includes("执行「${aiPanel.query}」") &&
+    launcherTs.includes("提问「${aiPanel.query}」") &&
+    launcherTs.includes("主操作：${escapeHtml(choiceLabel(p.choice || \"\"))} · ${p.rounds} 轮") &&
+    launcherTs.includes('p.authorized ? "检查通过" : "需确认"'),
+  "AI 面板标题、主操作与复核标签文案",
+);
+check(
+  searchTs.includes("title: `执行「${enhance.instruction}」`") &&
+    searchTs.includes("title: isSummary ? `搜网页并总结「${aiPrefix.query}」` : `提问「${aiPrefix.query}」`"),
+  "结果列表 AI 项标题文案",
+);
+check(
+  settingsTs.includes('id="save-ai">保存设置</button>') &&
+    settingsTs.includes("<b>启用</b>") &&
+    settingsTs.includes("讯飞星火 <code>lite</code>") &&
+    settingsTs.includes("北风、微信读书个人版"),
+  "设置页 AI 页签文案简短并保留事实",
+);
+const disabledMsg = "AI 智能增强未开启，请先到设置里开启";
+check(
+  launcherTs.includes(disabledMsg) &&
+    mockTs.includes(disabledMsg) &&
+    aiRs.includes(disabledMsg) &&
+    !aiRs.includes("AI 智能增强未开启，请到 设置 → AI 智能增强 打开") &&
+    !mockTs.includes("AI 智能增强未开启，请到 设置 → AI 智能增强 打开"),
+  "未开启提示统一",
+);
+check(configTs.includes("界面统一与文案精修"), "CHANGELOG 记录界面统一与文案精修");
 const dslRs = read("src-tauri/src/dsl.rs");
 check(dslRs.includes("pub fn parse_plan") && dslRs.includes("pub fn apply_plan"), "DSL 解析与执行存在");
 check(

@@ -89,7 +89,7 @@ pub fn wrap_data(content: &str) -> String {
 /// 纯文本对话：只用 system + user 两段文字，不传图片。
 pub fn chat(ai: &AiSettings, system: &str, user: &str) -> Result<String, String> {
     if !ai.enabled {
-        return Err("AI 智能增强未开启，请到 设置 → AI 智能增强 打开".into());
+        return Err("AI 智能增强未开启，请先到设置里开启".into());
     }
     let base = effective_base(ai);
     let url = format!("{base}/chat/completions");
@@ -313,7 +313,7 @@ where
     F: Fn(&str, &str) -> Result<String, String>,
 {
     if !ai.enabled {
-        return Err("AI 智能增强未开启，请到 设置 → AI 智能增强 打开".into());
+        return Err("AI 智能增强未开启，请先到设置里开启".into());
     }
     if options.is_empty() {
         return Err("AI 智能增强没有可选的选项".into());
@@ -366,7 +366,7 @@ where
     V: Fn(&AiPlan) -> Result<(), String>,
 {
     if !ai.enabled {
-        return Err("AI 智能增强未开启，请到 设置 → AI 智能增强 打开".into());
+        return Err("AI 智能增强未开启，请先到设置里开启".into());
     }
     let mode = valid_mode(&ai.mode);
     let max_gen = plan_attempts(&mode);
@@ -608,7 +608,7 @@ mod tests {
         ai.enabled = false;
         let err = chat(&ai, "s", "u").unwrap_err();
         assert!(err.contains("未开启"));
-        assert!(err.contains("设置 → AI 智能增强"));
+        assert!(err.contains("请先到设置里开启"));
     }
 
     #[test]
@@ -762,7 +762,7 @@ mod tests {
         ai.enabled = false;
         let err = plan_with(&ai, "s", "u", |_s, _u| Ok("settings".into())).unwrap_err();
         assert!(err.contains("AI 智能增强未开启"));
-        assert!(err.contains("设置 → AI 智能增强"));
+        assert!(err.contains("请先到设置里开启"));
         let mut ai2 = AiSettings::default();
         ai2.enabled = true;
         let err = plan_with(&ai2, "s", "u", |_s, _u| Ok("我不知道怎么做".into())).unwrap_err();
