@@ -39,3 +39,8 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_Wind
 
 [dev-dependencies]
 tempfile = "3"
+
+[features]
+# 发布构建必须启用 custom-protocol，否则会去连 devUrl（localhost:1420）
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]

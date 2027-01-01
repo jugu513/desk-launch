@@ -20,6 +20,7 @@ export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
     version: "0.1.0",
     date: "2027-01-01",
     items: [
+      "修复打包版打开后提示无法访问 localhost 的问题（发布构建启用内嵌前端资源）",
       "全局热键 Alt+Space 唤起居中启动器，输入即搜",
       "扫描开始菜单和桌面的快捷方式，索引缓存到本机，支持拼音首字母",
       "文件搜索：后台建立文件名缓存，支持拼音首字母；常用项按使用频率排序，Ctrl+D 置顶",
