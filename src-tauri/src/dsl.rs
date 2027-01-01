@@ -149,9 +149,9 @@ fn parse_line(line: &str, line_no: usize) -> Result<DslOp, String> {
         }
         "system" => {
             let action = expect_one(op, args, line_no)?;
-            if !matches!(action, "lock" | "sleep" | "recycle") {
+            if !matches!(action, "lock" | "sleep") {
                 return Err(format!(
-                    "第 {line_no} 行：system 只支持 lock、sleep、recycle"
+                    "第 {line_no} 行：system 只支持 lock、sleep（清空回收站请手动操作）"
                 ));
             }
             Ok(DslOp::System(action.to_string()))
@@ -284,7 +284,6 @@ fn apply_one<R: PlanRunner>(
             Ok(match action.as_str() {
                 "lock" => "已锁屏",
                 "sleep" => "已进入睡眠",
-                "recycle" => "已清空回收站",
                 _ => "已执行系统操作",
             }
             .to_string())
@@ -438,7 +437,10 @@ mod tests {
         assert!(err.contains("http/https"), "{err}");
 
         let err = parse_plan("system taskmgr").unwrap_err();
-        assert!(err.contains("lock、sleep、recycle"), "{err}");
+        assert!(err.contains("lock、sleep（清空回收站请手动操作）"), "{err}");
+        let err = parse_plan("system recycle").unwrap_err();
+        assert!(err.contains("第 1 行"), "{err}");
+        assert!(err.contains("清空回收站请手动操作"), "{err}");
 
         let err = parse_plan("open_app \"a\"b").unwrap_err();
         assert!(err.contains("引号后面要有空格"), "{err}");
@@ -509,13 +511,15 @@ mod tests {
             command: "echo clean".into(),
         }];
         let runner = FakeRunner::default();
-        let plan = "system lock\nsystem recycle\ncustom \"清理临时\"";
+        let plan = "system lock\nsystem sleep\ncustom \"清理临时\"";
         let msgs = apply_plan(plan, &ctx(&index, &cmds), &runner).unwrap();
-        assert_eq!(msgs, vec!["已锁屏", "已清空回收站", "已运行自定义命令「清理临时」"]);
+        assert_eq!(msgs, vec!["已锁屏", "已进入睡眠", "已运行自定义命令「清理临时」"]);
         assert_eq!(
             runner.calls(),
-            vec!["system:lock", "system:recycle", "custom:echo clean"]
+            vec!["system:lock", "system:sleep", "custom:echo clean"]
         );
+        let err = apply_plan("system recycle", &ctx(&index, &cmds), &runner).unwrap_err();
+        assert!(err.contains("清空回收站请手动操作"), "{err}");
         let err = apply_plan("custom \"不存在\"", &ctx(&index, &cmds), &runner).unwrap_err();
         assert!(err.contains("找不到自定义命令"), "{err}");
     }

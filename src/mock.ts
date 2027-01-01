@@ -185,11 +185,17 @@ function validateSettings(s: T.Settings): T.Settings {
   }
   out.keywords = kws;
   const ai = out.ai || { enabled: true, base_url: "", model: "", api_key: "", mode: "standard" };
+  const base_url = String(ai.base_url || "").trim().replace(/\/+$/, "");
+  if (base_url && !validAiBaseUrl(base_url)) throw new Error(AI_BASE_URL_ERROR);
+  const model = String(ai.model || "").trim();
+  if (Array.from(model).length > 60) throw new Error("AI 智能增强模型名太长，最多 60 个字符");
+  const api_key = String(ai.api_key || "").trim();
+  if (Array.from(api_key).length > 200) throw new Error("AI 智能增强密钥太长");
   out.ai = {
     enabled: ai.enabled !== false,
-    base_url: String(ai.base_url || "").trim(),
-    model: String(ai.model || "").trim(),
-    api_key: String(ai.api_key || "").trim(),
+    base_url,
+    model,
+    api_key,
     mode: normalizeAiMode(ai.mode),
   };
   out.launcher_width = Math.min(900, Math.max(480, Number(out.launcher_width) || 680));
@@ -238,6 +244,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     }
     case "summarize_web": {
       if (!s.settings.ai.enabled) throw new Error("AI 智能增强未开启，请到 设置 → AI 智能增强 打开");
+      ensureAiCredentials(s.settings.ai);
       const query = String(args.query || "").trim();
       if (!query) throw new Error("要总结什么？在 ? 后面输入关键词");
       return {
@@ -253,6 +260,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     }
     case "ask_ai": {
       if (!s.settings.ai.enabled) throw new Error("AI 智能增强未开启，请到 设置 → AI 智能增强 打开");
+      ensureAiCredentials(s.settings.ai);
       const q = String(args.question || "").trim();
       if (!q) throw new Error("要问什么？在 ai 后面输入问题");
       return `（浏览器预览）AI 智能增强对「${q}」的回答：这是纯文本对话的示例回复。`;
@@ -262,17 +270,20 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
       const instruction = String(args.instruction || "").trim();
       if (!instruction) throw new Error("要执行什么？在 do 后面输入指令");
       if (Array.from(instruction).length > 500) throw new Error("指令太长，最多 500 个字符");
+      if (/回收站/.test(instruction)) throw new Error("清空回收站请手动操作，AI 计划不支持");
+      ensureAiCredentials(s.settings.ai);
       const mode = normalizeAiMode(s.settings.ai.mode);
       const lines = mockPlanInstruction(instruction, s);
       const plan = lines.join("\n");
       const choice = mockChoice(instruction, lines);
+      const chooseRounds = 1;
       if (mode === "fast") {
         return {
           mode,
           plan,
           review: "快速模式：直接生成，未做复核",
           authorized: true,
-          rounds: 1,
+          rounds: 1 + chooseRounds,
           choice,
         } satisfies T.AiPlan;
       }
@@ -284,7 +295,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
             ? "精准模式复核通过：多轮检查后计划满足需求，操作名与参数完整。"
             : "标准模式复核通过：计划满足需求，操作名与参数合法完整。",
         authorized: true,
-        rounds: mode === "precise" ? 3 : 2,
+        rounds: (mode === "precise" ? 3 : 2) + chooseRounds,
         choice,
       } satisfies T.AiPlan;
     }
@@ -427,6 +438,33 @@ function normalizeAiMode(m: unknown): "fast" | "standard" | "precise" {
   return m === "fast" || m === "precise" ? m : "standard";
 }
 
+const AI_BASE_URL_ERROR =
+  "为了安全，AI 智能增强接口地址请使用 https://（本机调试可用 http://localhost 或 http://127.0.0.1）";
+const AI_BUILTIN_BASE = "https://spark-api-open.xf-yun.com/v1";
+
+function validAiBaseUrl(base: string): boolean {
+  if (base.startsWith("https://")) return true;
+  for (const prefix of ["http://localhost", "http://127.0.0.1"]) {
+    if (base.startsWith(prefix)) {
+      const rest = base.slice(prefix.length);
+      if (!rest || rest.startsWith(":") || rest.startsWith("/")) return true;
+    }
+  }
+  return false;
+}
+
+function ensureAiCredentials(ai: T.AiSettings): void {
+  const base = String(ai.base_url || "").trim().replace(/\/+$/, "");
+  const builtin = !base || base === AI_BUILTIN_BASE;
+  if (builtin) return;
+  if (!String(ai.api_key || "").trim()) {
+    throw new Error("自定义接口地址时必须填写自己的 API 密钥；不填请把接口地址留空以使用内置免费模型");
+  }
+  if (!String(ai.model || "").trim()) {
+    throw new Error("自定义接口地址时请填写模型名；不填请把接口地址留空以使用内置免费模型");
+  }
+}
+
 const AI_CHOICE_LABELS: Record<string, string> = {
   open_app: "打开应用",
   open_file: "打开文件/文件夹",
@@ -447,7 +485,7 @@ function mockChoice(instruction: string, lines: string[]): string {
   const t = instruction.trim();
   if (/设置/.test(t) && /(打开|进入|开|去|显示|查看)/.test(t)) return "settings";
   if (/计算|算一下/.test(t)) return "calc";
-  if (/锁屏|睡眠|休眠|回收站/.test(t)) return "system";
+  if (/锁屏|睡眠|休眠/.test(t)) return "system";
   if (/自定义/.test(t)) return "custom";
   if (/https?:\/\//i.test(t) || /打开网址|打开链接/.test(t)) return "open_url";
   if (/搜索|搜一下|查询/.test(t)) return "search_web";
@@ -494,7 +532,6 @@ function mockPlanInstruction(instruction: string, s: MockState): string[] {
 
   if (/锁屏|锁定屏幕|锁定电脑/.test(t)) lines.push("system lock");
   if (/睡眠|休眠/.test(t)) lines.push("system sleep");
-  if (/回收站/.test(t)) lines.push("system recycle");
   if (/隐藏启动器|隐藏窗口/.test(t) || t === "隐藏") lines.push("hide");
 
   for (const c of s.settings.custom_commands || []) {
@@ -625,9 +662,9 @@ function mockApplyPlan(s: MockState, instruction: string, planObj: T.AiPlan): T.
           messages.push("已隐藏启动器");
           break;
         case "system": {
-          if (!["lock", "sleep", "recycle"].includes(arg)) throw new Error("system 只支持 lock、sleep、recycle");
+          if (!["lock", "sleep"].includes(arg)) throw new Error("system 只支持 lock、sleep（清空回收站请手动操作）");
           recordOpen(s, "system", arg);
-          messages.push(arg === "lock" ? "已锁屏" : arg === "sleep" ? "已进入睡眠" : "已清空回收站");
+          messages.push(arg === "lock" ? "已锁屏" : "已进入睡眠");
           break;
         }
         case "custom":

@@ -224,7 +224,7 @@ try {
   check((await page.locator(".ai-review").count()) === 1, "计划面板显示复核区");
   check(((await page.locator(".ai-review").textContent()) || "").includes("已授权"), "标准模式计划复核已授权");
   check(((await page.locator(".ai-mode-tag").textContent()) || "").includes("标准"), "计划面板显示模式标签");
-  check(((await page.locator(".ai-mode-tag").textContent()) || "").includes("轮"), "计划面板显示轮数");
+  check(((await page.locator(".ai-mode-tag").textContent()) || "").includes("共 3 轮"), "计划面板显示轮数（含选择轮共 3 轮）");
   check(((await page.locator(".ai-choice-tag").textContent()) || "").includes("AI 判定：打开设置"), "计划面板显示 AI 判定");
   check(((await page.locator("#foot-hint").textContent()) || "").includes("Enter 确认执行"), "计划面板底部提示确认执行");
   await page.keyboard.press("Enter");
@@ -241,6 +241,14 @@ try {
   );
   check(((st.aiHistory[0].undo_note || "").includes("无法撤回")), "操作记录含不可撤回说明");
 
+  await page.fill("#q", "do 清空回收站");
+  await page.waitForSelector('.result[data-kind="ai"]');
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".ai-panel .ai-error");
+  check(((await page.locator(".ai-error").textContent()) || "").includes("清空回收站请手动操作"), "AI 计划拒绝清空回收站");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+
   await page.fill("#q", "w 便签");
   await page.waitForSelector('.result[data-kind="window"]', { timeout: 3000 });
   check((await titles(page)).some((t) => t.includes("便签贴")), "w 前缀搜索已打开窗口");
@@ -256,6 +264,17 @@ try {
   await page.waitForTimeout(150);
   st = await mockState(page);
   check(st.opened[st.opened.length - 1].kind === "system" && st.opened[st.opened.length - 1].target === "lock", "内置命令：锁屏");
+
+  await page.fill("#q", "睡眠");
+  await page.waitForFunction(() => document.querySelector(".result-title")?.textContent === "睡眠");
+  const hiddenBeforeModal = (await mockState(page)).hidden_at;
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".modal-mask .modal-box");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(150);
+  check((await page.locator(".modal-mask").count()) === 0, "Esc 关闭确认弹窗");
+  st = await mockState(page);
+  check(st.hidden_at === hiddenBeforeModal, "Esc 关闭弹窗不隐藏启动器");
 
   await page.fill("#q", "重建索引");
   await page.waitForFunction(() => document.querySelector(".result-title")?.textContent === "重建索引");
@@ -418,6 +437,27 @@ try {
   await settings.waitForTimeout(250);
   st = await mockState(settings);
   check(st.settings.ai.mode === "standard", "切回标准模式并保存");
+  await settings.fill("#ai-base", "http://example.com/v1");
+  await settings.click("#save-ai");
+  await settings.waitForTimeout(250);
+  st = await mockState(settings);
+  check(st.settings.ai.base_url === "", "拒绝明文 http:// 第三方接口地址");
+  check(((await settings.locator("#app-toast").textContent()) || "").includes("https://"), "明文接口地址给出 https 提示");
+
+  await settings.fill("#ai-base", "http://localhost:11434/v1");
+  await settings.fill("#ai-model", "local-model");
+  await settings.fill("#ai-key", "sk-local");
+  await settings.click("#save-ai");
+  await settings.waitForTimeout(250);
+  st = await mockState(settings);
+  check(st.settings.ai.base_url === "http://localhost:11434/v1", "允许本机 http://localhost 调试地址");
+
+  await settings.fill("#ai-base", "http://127.0.0.1:8080/v1");
+  await settings.click("#save-ai");
+  await settings.waitForTimeout(250);
+  st = await mockState(settings);
+  check(st.settings.ai.base_url === "http://127.0.0.1:8080/v1", "允许本机 http://127.0.0.1 调试地址");
+
   await settings.fill("#ai-base", "https://example.com/v1");
   await settings.fill("#ai-model", "my-model");
   await settings.fill("#ai-key", "sk-test");
@@ -432,6 +472,49 @@ try {
   await settings.waitForTimeout(250);
   st = await mockState(settings);
   check(st.settings.ai.model === "" && st.settings.ai.api_key === "", "AI 智能增强设置可清空回内置");
+
+  // 可撤回记录与重复撤回语义
+  await settings.evaluate(() => {
+    const key = "desklaunch-mock-v1";
+    const state = JSON.parse(localStorage.getItem(key) || "{}");
+    state.aiHistory = state.aiHistory || [];
+    state.aiHistory.unshift({
+      id: "h-undo-test",
+      at: "2027-01-01 10:00:00",
+      instruction: "测试撤回",
+      mode: "standard",
+      plan: "settings",
+      review: "",
+      authorized: true,
+      rounds: 1,
+      choice: "settings",
+      messages: ["已打开设置"],
+      undoable: true,
+      undone: false,
+      undo_note: "",
+      undo_data: "",
+    });
+    localStorage.setItem(key, JSON.stringify(state));
+  });
+  await settings.click('.nav-item[data-tab="data"]');
+  await settings.waitForSelector(".usage-grid");
+  await settings.click('.nav-item[data-tab="ai"]');
+  await settings.waitForSelector('.ai-history-row[data-history-id="h-undo-test"] button[data-undo-history]');
+  await settings.click('.ai-history-row[data-history-id="h-undo-test"] button[data-undo-history]');
+  await settings.waitForTimeout(250);
+  st = await mockState(settings);
+  check(st.aiHistory.find((e) => e.id === "h-undo-test")?.undone === true, "可撤回记录点击撤回后标记已撤回");
+  check(((await settings.locator('.ai-history-row[data-history-id="h-undo-test"]').textContent()) || "").includes("已撤回"), "撤回后状态显示已撤回");
+  await settings.evaluate(() => {
+    const row = document.querySelector('.ai-history-row[data-history-id="h-undo-test"]');
+    if (!row) return;
+    const btn = document.createElement("button");
+    btn.dataset.undoHistory = "h-undo-test";
+    row.appendChild(btn);
+    btn.click();
+  });
+  await settings.waitForTimeout(250);
+  check(((await settings.locator("#app-toast").textContent()) || "").includes("这条记录已经撤回过了"), "重复撤回返回已撤回提示");
 
   // 数据页
   await settings.click('.nav-item[data-tab="data"]');

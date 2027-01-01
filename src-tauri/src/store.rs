@@ -110,6 +110,21 @@ fn default_search_dir_strings() -> Vec<String> {
         .collect()
 }
 
+/// AI 智能增强接口地址只允许 https://，本机调试允许 http://localhost 或 http://127.0.0.1。
+fn valid_ai_base_url(base: &str) -> bool {
+    if base.is_empty() || base.starts_with("https://") {
+        return true;
+    }
+    for prefix in ["http://localhost", "http://127.0.0.1"] {
+        if let Some(rest) = base.strip_prefix(prefix) {
+            if rest.is_empty() || rest.starts_with(':') || rest.starts_with('/') {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// 校验并规整设置里的关键词列表。
 pub fn sanitize_keywords(list: Vec<Keyword>) -> Result<Vec<Keyword>, String> {
     if list.len() > 50 {
@@ -329,10 +344,10 @@ impl Store {
         s.search_dirs = dirs;
         s.keywords = sanitize_keywords(s.keywords)?;
         s.ai.base_url = s.ai.base_url.trim().trim_end_matches('/').to_string();
-        if !s.ai.base_url.is_empty()
-            && !(s.ai.base_url.starts_with("http://") || s.ai.base_url.starts_with("https://"))
-        {
-            return Err("AI 智能增强接口地址要以 http:// 或 https:// 开头".into());
+        if !valid_ai_base_url(&s.ai.base_url) {
+            return Err(
+                "为了安全，AI 智能增强接口地址请使用 https://（本机调试可用 http://localhost 或 http://127.0.0.1）".into(),
+            );
         }
         s.ai.model = s.ai.model.trim().to_string();
         if s.ai.model.chars().count() > 60 {
@@ -654,6 +669,51 @@ mod tests {
         let mut m2 = saved2.clone();
         m2.ai.mode = "weird".into();
         assert_eq!(store.update_settings(m2).unwrap().ai.mode, "standard");
+    }
+
+    #[test]
+    fn ai_settings_url_and_limits_are_validated() {
+        let (_dir, mut store) = new_store();
+        let mut s = store.settings.clone();
+        s.ai.base_url = "http://example.com/v1".into();
+        let err = store.update_settings(s.clone()).unwrap_err();
+        assert_eq!(
+            err,
+            "为了安全，AI 智能增强接口地址请使用 https://（本机调试可用 http://localhost 或 http://127.0.0.1）"
+        );
+        for bad in ["http://localhost.evil.com", "ftp://example.com/v1", "http://127.0.0.1.evil.com"] {
+            let mut b = s.clone();
+            b.ai.base_url = bad.into();
+            assert!(store.update_settings(b).is_err(), "{bad}");
+        }
+        s.ai.base_url = "http://localhost:11434/v1/".into();
+        assert_eq!(
+            store.update_settings(s.clone()).unwrap().ai.base_url,
+            "http://localhost:11434/v1"
+        );
+        s.ai.base_url = "http://127.0.0.1:8080".into();
+        assert_eq!(
+            store.update_settings(s.clone()).unwrap().ai.base_url,
+            "http://127.0.0.1:8080"
+        );
+        s.ai.base_url = "https://api.example.com/v1/".into();
+        assert_eq!(
+            store.update_settings(s.clone()).unwrap().ai.base_url,
+            "https://api.example.com/v1"
+        );
+        s.ai.base_url = "".into();
+        assert_eq!(store.update_settings(s.clone()).unwrap().ai.base_url, "");
+
+        let mut long_model = s.clone();
+        long_model.ai.model = "m".repeat(61);
+        assert!(store.update_settings(long_model).is_err());
+        let mut long_key = s.clone();
+        long_key.ai.api_key = "k".repeat(201);
+        assert!(store.update_settings(long_key).is_err());
+        let mut ok_model = s;
+        ok_model.ai.model = "m".repeat(60);
+        ok_model.ai.api_key = "k".repeat(200);
+        assert_eq!(store.update_settings(ok_model).unwrap().ai.model.chars().count(), 60);
     }
 
     #[test]

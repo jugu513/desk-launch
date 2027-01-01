@@ -44,11 +44,11 @@ Requires Windows 10 / 11 with WebView2 (built into Windows 11, present on most W
 | Keyword search | Built-in `bd` (Baidu), `gh` (GitHub), `bili` (Bilibili), editable in Settings; `example.com` or `https://…` opens in the default browser |
 | AI 智能增强 · summary | `? query`: fetches Bing results and top pages, summarizes key points and lists sources |
 | AI 智能增强 · Q&A | `ai question` (or `问 question`): direct Q&A |
-| AI 智能增强 · action plan | `do instruction` (also `做 instruction`, `执行 instruction`): strictly picks the main action, generates a launcher action DSL plan, shows review/authorization, then `Enter` confirms and runs |
+| AI 智能增强 · action plan | `do instruction` (also `做 instruction`, `执行 instruction`): strictly picks the main action, generates a launcher action DSL plan, shows review/authorization, then `Enter` confirms and runs; system actions are limited to lock / sleep (清空回收站请手动操作) |
 | AI 智能增强 · strict choice & polling | The main action is chosen strictly from 8 allowed options (code only); invalid output is retried with feedback (fast 2 / standard 3 / precise 5 tries), and plan parse or validation failures retry too (fast 2 / standard 3 / precise 4 tries) |
 | AI 智能增强 · three modes | 快速 (fast, one pass, no review), 标准 (standard, one review round, default), 精准 (precise, up to three review rounds until approved) |
 | AI 智能增强 · action history | Every executed `do instruction` is logged to `ai-history.json` (latest 100, newest first). Launch actions such as opening apps / URLs / system actions cannot be undone — they are logged only (仅留痕). Settings → AI 智能增强 shows the latest 10 entries |
-| AI 智能增强 · model | Defaults to the built-in free model (iFlytek Spark `lite`), shared with Beifeng Reader and WeRead Personal; you can also fill in your own base URL, model and key (OpenAI-compatible `/chat/completions`). Text-only, no image input |
+| AI 智能增强 · model | Defaults to the built-in free model (iFlytek Spark `lite`), shared with Beifeng Reader and WeRead Personal; you can also fill in your own base URL, model and key (OpenAI-compatible `/chat/completions`). Custom base URLs must use `https://` (`http://localhost` or `http://127.0.0.1` for local debugging) and require your own model and key. Text-only, no image input |
 | Window switching | Type `w title` to find an open window and jump to it |
 | Built-in commands | Open settings, rebuild index, lock screen, sleep, empty recycle bin, task manager, quit; also in the tray menu |
 | Custom commands | Define name + command line in Settings → General, search by name and run with `Enter` |
@@ -97,7 +97,7 @@ It may be taken by another app (PowerToys Run uses `Alt+Space` by default). Pick
 <details>
 <summary>How does `do instruction` decide the action?</summary>
 
-AI 智能增强 first picks exactly one main action from the allowed list (`open_app`, `open_file`, `open_url`, `search_web`, `calc`, `settings`, `system`, `custom`) and must output only the code; invalid output is retried with feedback. The prompt then says the main action may only be that op (optionally plus `hide`), and parse or validation failures retry with error feedback. Precise mode retries the most.
+AI 智能增强 first picks exactly one main action from the allowed list (`open_app`, `open_file`, `open_url`, `search_web`, `calc`, `settings`, `system`, `custom`) and must output only the code; invalid output is retried with feedback. The prompt then says the main action may only be that op (optionally plus `hide`), and parse or validation failures retry with error feedback. Precise mode retries the most; the displayed round count includes main-action selection attempts. System actions in AI plans are limited to lock / sleep (清空回收站请手动操作).
 
 </details>
 

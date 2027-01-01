@@ -12,6 +12,28 @@ const DEFAULT_KEYWORDS: Keyword[] = [
   { key: "bili", name: "B 站", url: "https://search.bilibili.com/all?keyword={q}" },
 ];
 
+const AI_BASE_URL_ERROR =
+  "为了安全，AI 智能增强接口地址请使用 https://（本机调试可用 http://localhost 或 http://127.0.0.1）";
+
+function validAiBaseUrl(base: string): boolean {
+  if (base.startsWith("https://")) return true;
+  for (const prefix of ["http://localhost", "http://127.0.0.1"]) {
+    if (base.startsWith(prefix)) {
+      const rest = base.slice(prefix.length);
+      if (!rest || rest.startsWith(":") || rest.startsWith("/")) return true;
+    }
+  }
+  return false;
+}
+
+function validateAiInput(baseUrl: string, model: string, apiKey: string): string {
+  const base = baseUrl.trim().replace(/\/+$/, "");
+  if (base && !validAiBaseUrl(base)) return AI_BASE_URL_ERROR;
+  if (Array.from(model.trim()).length > 60) return "AI 智能增强模型名太长，最多 60 个字符";
+  if (Array.from(apiKey.trim()).length > 200) return "AI 智能增强密钥太长";
+  return "";
+}
+
 function historyModeLabel(mode: string): string {
   if (mode === "fast") return "快速";
   if (mode === "precise") return "精准";
@@ -184,7 +206,7 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
       </div>
       <div class="panel">
         <h3>接口</h3>
-        <p class="panel-sub">默认用内置免费模型（讯飞星火 <code>lite</code>），和北风、微信读书个人版共用同一套配置，不用填任何东西就能用。想换成自己的模型，把下面三项填上即可（OpenAI 兼容的 <code>/chat/completions</code> 接口）。</p>
+        <p class="panel-sub">默认用内置免费模型（讯飞星火 <code>lite</code>），和北风、微信读书个人版共用同一套配置，不用填任何东西就能用。想换成自己的模型，把下面三项填上即可（OpenAI 兼容的 <code>/chat/completions</code> 接口）。接口地址只允许 <code>https://</code>，本机调试可用 <code>http://localhost</code> 或 <code>http://127.0.0.1</code>。</p>
         <div class="form-grid">
           <label>接口地址<input type="text" id="ai-base" placeholder="留空用内置：https://spark-api-open.xf-yun.com/v1" value="${escapeHtml(ai.base_url)}" /></label>
           <label>模型<input type="text" id="ai-model" placeholder="留空用内置：lite" value="${escapeHtml(ai.model)}" /></label>
@@ -642,11 +664,16 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
     }
     if (id === "save-ai") {
       const enabled = (document.getElementById("ai-enabled") as HTMLInputElement)?.checked ?? true;
-      const base_url = (document.getElementById("ai-base") as HTMLInputElement)?.value.trim() || "";
+      const base_url = ((document.getElementById("ai-base") as HTMLInputElement)?.value.trim() || "").replace(/\/+$/, "");
       const model = (document.getElementById("ai-model") as HTMLInputElement)?.value.trim() || "";
       const api_key = (document.getElementById("ai-key") as HTMLInputElement)?.value.trim() || "";
       const modeBtn = content.querySelector("#ai-mode-seg .seg-btn.on") as HTMLElement | null;
       const mode = modeBtn?.dataset.aiMode || "standard";
+      const err = validateAiInput(base_url, model, api_key);
+      if (err) {
+        toast(err);
+        return;
+      }
       void save({ ai: { enabled, base_url, model, api_key, mode } }, "AI 智能增强设置已保存");
       return;
     }
