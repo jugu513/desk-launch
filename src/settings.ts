@@ -2,7 +2,7 @@ import { api, onEvent } from "./api";
 import { APP_NAME, APP_VERSION, CHANGELOG, OTHER_WORKS, RELEASES_API, RELEASES_PAGE } from "./config";
 import { applyAppTheme } from "./theme";
 import type { AiHistoryEntry, DataUsage, Keyword, Settings } from "./types";
-import { $, escapeHtml, formatBytes, formatDateTime, iconSvg, modalConfirm, toast } from "./ui";
+import { $, activateDialog, escapeHtml, formatBytes, formatDateTime, iconSvg, modalConfirm, toast } from "./ui";
 
 type STab = "general" | "search" | "keywords" | "ai" | "data" | "about";
 
@@ -118,20 +118,26 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
     if (t === "ai") void refreshAiHistory();
   }
 
-  async function save(patch: Partial<Settings>, message?: string): Promise<boolean> {
-    if (!settings) return false;
-    try {
-      const saved = await api.saveSettings({ ...settings, ...patch });
-      settings = saved;
-      applyAppTheme(saved.theme);
-      hotkeyErrors = await api.getHotkeyErrors().catch(() => hotkeyErrors);
-      if (message) toast(message);
-      render();
-      return true;
-    } catch (e) {
-      toast(String(e));
-      return false;
-    }
+  let saveChain: Promise<boolean> = Promise.resolve(true);
+
+  function save(patch: Partial<Settings>, message?: string): Promise<boolean> {
+    const run = saveChain.then(async () => {
+      if (!settings) return false;
+      try {
+        const saved = await api.saveSettings({ ...settings, ...patch });
+        settings = saved;
+        applyAppTheme(saved.theme);
+        hotkeyErrors = await api.getHotkeyErrors().catch(() => hotkeyErrors);
+        if (message) toast(message);
+        render();
+        return true;
+      } catch (e) {
+        toast(String(e));
+        return false;
+      }
+    });
+    saveChain = run.catch(() => false);
+    return run;
   }
 
   function render(): void {
@@ -160,9 +166,12 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
       </div>
       <div class="panel">
         <h3>主题</h3>
-        <div class="seg" id="theme-seg">
+        <div class="seg" id="theme-seg" role="group" aria-label="主题">
           ${(["light", "dark", "system"] as const)
-            .map((t) => `<button class="seg-btn ${s.theme === t ? "on" : ""}" data-theme="${t}">${t === "light" ? "浅色" : t === "dark" ? "深色" : "跟随系统"}</button>`)
+            .map(
+              (t) =>
+                `<button class="seg-btn ${s.theme === t ? "on" : ""}" data-theme="${t}" aria-pressed="${s.theme === t ? "true" : "false"}">${t === "light" ? "浅色" : t === "dark" ? "深色" : "跟随系统"}</button>`,
+            )
             .join("")}
         </div>
       </div>
@@ -197,10 +206,10 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
       <div class="panel">
         <h3>增强模式</h3>
         <p class="panel-sub">生成启动器操作计划时的复核强度。</p>
-        <div class="seg" id="ai-mode-seg">
-          <button class="seg-btn ${mode === "fast" ? "on" : ""}" data-ai-mode="fast">快速</button>
-          <button class="seg-btn ${mode === "standard" ? "on" : ""}" data-ai-mode="standard">标准</button>
-          <button class="seg-btn ${mode === "precise" ? "on" : ""}" data-ai-mode="precise">精准</button>
+        <div class="seg" id="ai-mode-seg" role="group" aria-label="增强模式">
+          <button class="seg-btn ${mode === "fast" ? "on" : ""}" data-ai-mode="fast" aria-pressed="${mode === "fast" ? "true" : "false"}">快速</button>
+          <button class="seg-btn ${mode === "standard" ? "on" : ""}" data-ai-mode="standard" aria-pressed="${mode === "standard" ? "true" : "false"}">标准</button>
+          <button class="seg-btn ${mode === "precise" ? "on" : ""}" data-ai-mode="precise" aria-pressed="${mode === "precise" ? "true" : "false"}">精准</button>
         </div>
         <p class="panel-sub" style="margin-top:8px">快速 = 一轮完成；标准 = 生成后复核一轮（默认）；精准 = 多轮复核直到通过。</p>
       </div>
@@ -231,7 +240,7 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
     const s = settings!;
     content.innerHTML = `
       <header class="topbar"><div><h1>搜索</h1><p class="sub">应用索引和文件搜索范围</p></div>
-        <div class="toolbar"><button class="btn" id="rebuild-index">${iconSvg("refresh", 14)} 重建索引</button></div></header>
+        <div class="toolbar"><button class="btn" id="rebuild-index" aria-label="重建索引">${iconSvg("refresh", 14)} 重建索引</button></div></header>
       <div class="panel">
         <h3>应用索引</h3>
         <p class="panel-sub">扫描开始菜单（当前用户和所有用户）与桌面上的 <code>.lnk</code>、<code>.url</code>、<code>.exe</code>，结果缓存在数据目录的 <code>index.json</code>，启动时先读缓存再后台刷新。支持拼音首字母搜索，例如 <code>wx</code> 找微信。</p>
@@ -267,7 +276,7 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
         <div class="kw-list" id="kw-list">
           ${s.keywords.length ? s.keywords.map((k, i) => kwRow(k, i)).join("") : `<div class="muted-line">还没有关键词。</div>`}
         </div>
-        <div class="row-actions"><button class="btn" id="add-keyword">${iconSvg("search", 14)} 添加关键词</button></div>
+        <div class="row-actions"><button class="btn" id="add-keyword" aria-label="添加关键词">${iconSvg("search", 14)} 添加关键词</button></div>
         <div class="error-box hidden" id="kw-error"></div>
       </div>
       <div class="panel">
@@ -389,18 +398,27 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
     const box = document.getElementById("update-result");
     if (!box) return;
     box.textContent = "正在检查…";
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 8000);
     try {
-      const res = await fetch(RELEASES_API, { headers: { Accept: "application/vnd.github+json" } });
+      const res = await fetch(RELEASES_API, {
+        headers: { Accept: "application/vnd.github+json" },
+        signal: ctrl.signal,
+      });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       const latest = parseVersion(data);
       if (latest && versionNewer(latest, APP_VERSION)) {
-        box.innerHTML = `发现新版本 v${escapeHtml(latest)} <button class="btn btn-sm" data-url="${escapeHtml(String(data.html_url || RELEASES_PAGE))}">去下载</button>`;
+        const rawUrl = typeof data.html_url === "string" ? data.html_url : "";
+        const url = rawUrl.startsWith("https://github.com/jugu513/desk-launch/") ? rawUrl : RELEASES_PAGE;
+        box.innerHTML = `发现新版本 v${escapeHtml(latest)} <button class="btn btn-sm" data-url="${escapeHtml(url)}">去下载</button>`;
       } else {
         box.textContent = "已经是最新版本。";
       }
     } catch {
       box.textContent = "检查失败，稍后再试。";
+    } finally {
+      window.clearTimeout(timer);
     }
   }
 
@@ -418,10 +436,19 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
         </div>
       </div>`;
     document.body.appendChild(wrap);
+    let closed = false;
+    let cleanup = (): void => {};
+    const close = (): void => {
+      if (closed) return;
+      closed = true;
+      wrap.remove();
+      cleanup();
+    };
+    cleanup = activateDialog(wrap, close);
     wrap.addEventListener("click", async (e) => {
       const v = (e.target as HTMLElement).closest("[data-v]")?.getAttribute("data-v");
       if (!v) return;
-      wrap.remove();
+      close();
       if (v === "cancel") return;
       const deleteData = v === "delete";
       const ok = await modalConfirm({
@@ -453,7 +480,11 @@ export async function mountSettings(root: HTMLElement): Promise<void> {
     }
     const modeBtn = t.closest("button[data-ai-mode]") as HTMLElement | null;
     if (modeBtn?.dataset.aiMode) {
-      content.querySelectorAll("#ai-mode-seg .seg-btn").forEach((el) => el.classList.toggle("on", el === modeBtn));
+      content.querySelectorAll("#ai-mode-seg .seg-btn").forEach((el) => {
+        const on = el === modeBtn;
+        el.classList.toggle("on", on);
+        el.setAttribute("aria-pressed", on ? "true" : "false");
+      });
       return;
     }
     const folder = t.closest("button[data-folder]") as HTMLElement | null;

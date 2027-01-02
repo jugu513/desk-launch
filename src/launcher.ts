@@ -41,6 +41,7 @@ function highlight(name: string, query: string): string {
 interface AiPanelState {
   mode: "summary" | "ask" | "plan";
   query: string;
+  inputValue: string;
   loading: boolean;
   summary?: SummaryResult;
   answer?: string;
@@ -85,6 +86,7 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
   let winTimer: number | undefined;
   let filesPending = false;
   let aiPanel: AiPanelState | null = null;
+  let saveChain: Promise<void> = Promise.resolve();
 
   root.innerHTML = `
     <div class="launcher-shell">
@@ -347,25 +349,26 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
       toast("AI 智能增强未开启，请先到设置里开启");
       return;
     }
-    aiPanel = { mode, query, loading: true };
+    const panel: AiPanelState = { mode, query, inputValue: input.value.trim(), loading: true };
+    aiPanel = panel;
     render();
     try {
       if (mode === "summary") {
         const summary = await api.summarizeWeb(query);
-        if (aiPanel?.query !== query) return;
-        aiPanel = { mode, query, loading: false, summary };
+        if (aiPanel !== panel) return;
+        aiPanel = { ...panel, loading: false, summary };
       } else if (mode === "plan") {
         const plan = await api.aiPlanLaunch(query);
-        if (aiPanel?.query !== query) return;
-        aiPanel = { mode, query, loading: false, plan };
+        if (aiPanel !== panel) return;
+        aiPanel = { ...panel, loading: false, plan };
       } else {
         const answer = await api.askAi(query);
-        if (aiPanel?.query !== query) return;
-        aiPanel = { mode, query, loading: false, answer };
+        if (aiPanel !== panel) return;
+        aiPanel = { ...panel, loading: false, answer };
       }
     } catch (e) {
-      if (aiPanel?.query !== query) return;
-      aiPanel = { mode, query, loading: false, error: String(e) };
+      if (aiPanel !== panel) return;
+      aiPanel = { ...panel, loading: false, error: String(e) };
     }
     render();
   }
@@ -373,17 +376,27 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
   async function applyPlan(): Promise<void> {
     if (!aiPanel || aiPanel.mode !== "plan" || aiPanel.loading || !aiPanel.plan) return;
     const current = aiPanel;
-    const plan = aiPanel.plan;
+    const plan = current.plan;
+    if (!plan) return;
+    const currentInput = input.value.trim();
+    const parsed = parseEnhancePrefix(currentInput);
+    if (!parsed || parsed.instruction !== current.query || currentInput !== current.inputValue) {
+      aiPanel = null;
+      render();
+      toast("指令已修改，请重新生成计划");
+      return;
+    }
     current.loading = true;
     render();
     try {
       const res = await api.aiApplyLaunch(current.query, plan);
       const msg = (res.messages || []).join("\n") || "已执行";
       toast(msg);
+      aiPanel = null;
       await hide();
     } catch (e) {
       if (aiPanel !== current) return;
-      aiPanel = { mode: "plan", query: current.query, loading: false, error: String(e) };
+      aiPanel = { ...current, loading: false, error: String(e) };
       render();
     }
   }
@@ -472,18 +485,36 @@ export async function mountLauncher(root: HTMLElement): Promise<void> {
     }
   }
 
+  function saveSettingsPatch(build: (cur: Settings) => Partial<Settings>): Promise<Settings> {
+    const run = saveChain.then(async () => {
+      if (!settings) throw new Error("设置尚未加载");
+      const saved = await api.saveSettings({ ...settings, ...build(settings) });
+      settings = saved;
+      return saved;
+    });
+    saveChain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
   async function togglePin(): Promise<void> {
     if (!settings) return;
     const item = results[selected];
     if (!item || !(item.kind === "app" || item.kind === "file" || item.kind === "dir") || !item.path) return;
     const key = item.path;
-    const exists = (settings.pinned || []).some((p) => p.toLowerCase() === key.toLowerCase());
-    const pinned = exists
-      ? (settings.pinned || []).filter((p) => p.toLowerCase() !== key.toLowerCase())
-      : [...(settings.pinned || []), key];
+    let pinnedNow = false;
     try {
-      settings = await api.saveSettings({ ...settings, pinned });
-      toast(exists ? "已取消置顶" : "已置顶");
+      await saveSettingsPatch((cur) => {
+        const exists = (cur.pinned || []).some((p) => p.toLowerCase() === key.toLowerCase());
+        pinnedNow = !exists;
+        const pinned = exists
+          ? (cur.pinned || []).filter((p) => p.toLowerCase() !== key.toLowerCase())
+          : [...(cur.pinned || []), key];
+        return { pinned };
+      });
+      toast(pinnedNow ? "已置顶" : "已取消置顶");
       rebuild();
     } catch (e) {
       toast(String(e));

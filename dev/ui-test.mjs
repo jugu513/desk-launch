@@ -245,6 +245,36 @@ try {
   );
   check(((st.aiHistory[0].undo_note || "").includes("无法撤回")), "操作记录含不可撤回说明");
 
+  // 修改指令后旧计划作废；执行前校验输入与计划一致
+  await page.fill("#q", "do 打开设置");
+  await page.waitForSelector('.result[data-kind="ai"]');
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".ai-panel .ai-plan");
+  await page.fill("#q", "do 打开微信");
+  await page.waitForTimeout(150);
+  check((await page.locator(".ai-panel").count()) === 0, "修改指令后旧 AI 计划立即作废");
+  check(((await page.locator(".result-title").first().textContent()) || "").includes("执行「打开微信」"), "修改指令后结果刷新为新指令");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".ai-panel .ai-plan");
+  check(((await page.locator(".ai-plan").textContent()) || "").includes("open_app"), "修改指令后回车生成新计划");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+
+  await page.fill("#q", "do 打开设置");
+  await page.waitForSelector('.result[data-kind="ai"]');
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".ai-panel .ai-plan");
+  await page.evaluate(() => {
+    const el = document.getElementById("q");
+    if (el) el.value = "do 打开微信";
+  });
+  const openedBeforeMismatch = (await mockState(page)).opened.length;
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(250);
+  check(((await page.locator("#app-toast").textContent()) || "").includes("指令已修改，请重新生成计划"), "输入与计划不一致时提示重新生成");
+  check((await page.locator(".ai-panel").count()) === 0, "输入与计划不一致时作废旧计划");
+  check((await mockState(page)).opened.length === openedBeforeMismatch, "输入与计划不一致时不执行旧计划");
+
   await page.fill("#q", "do 清空回收站");
   await page.waitForSelector('.result[data-kind="ai"]');
   await page.keyboard.press("Enter");
@@ -274,9 +304,28 @@ try {
   const hiddenBeforeModal = (await mockState(page)).hidden_at;
   await page.keyboard.press("Enter");
   await page.waitForSelector(".modal-mask .modal-box");
+  const confirmDialog = await page.evaluate(() => {
+    const box = document.querySelector(".modal-mask .modal-box");
+    const labelledby = box?.getAttribute("aria-labelledby") || "";
+    const label = labelledby ? document.getElementById(labelledby)?.textContent || "" : "";
+    const active = document.activeElement;
+    return {
+      labelledby,
+      label,
+      activeInDialog: !!active?.closest(".modal-box"),
+      activeText: (active?.textContent || "").trim(),
+    };
+  });
+  check(!!confirmDialog.labelledby && confirmDialog.label.includes("睡眠"), "确认弹窗 aria-labelledby 指向标题");
+  check(confirmDialog.activeInDialog && confirmDialog.activeText.includes("睡眠"), "确认弹窗默认聚焦主按钮");
+  for (let i = 0; i < 6; i++) await page.keyboard.press("Tab");
+  check(await page.evaluate(() => !!document.activeElement?.closest(".modal-box")), "Tab 焦点困在确认弹窗内");
+  await page.keyboard.press("Shift+Tab");
+  check(await page.evaluate(() => !!document.activeElement?.closest(".modal-box")), "Shift+Tab 焦点困在确认弹窗内");
   await page.keyboard.press("Escape");
   await page.waitForTimeout(150);
   check((await page.locator(".modal-mask").count()) === 0, "Esc 关闭确认弹窗");
+  check(await page.evaluate(() => document.activeElement?.id === "q"), "关闭确认弹窗后焦点还原到输入框");
   st = await mockState(page);
   check(st.hidden_at === hiddenBeforeModal, "Esc 关闭弹窗不隐藏启动器");
 
@@ -350,17 +399,28 @@ try {
   await settings.waitForTimeout(250);
   check((await settings.locator(".error-box").count()) === 0, "恢复默认热键");
 
-  await settings.click('[data-theme="light"]');
+  await settings.fill("#hk-input", "   ");
+  await settings.click("#save-hotkey");
+  await settings.waitForTimeout(250);
+  st = await mockState(settings);
+  check(st.settings.hotkey === "Alt+Space", "空热键被拒绝且不覆盖原热键");
+  check(((await settings.locator("#app-toast").textContent()) || "").includes("热键不能为空"), "空热键提示与 Rust 文案一致");
+
+  check((await settings.locator('button[data-theme="light"]').getAttribute("aria-pressed")) === "false", "主题分段按钮含 aria-pressed");
+  await settings.click('button[data-theme="light"]');
   await settings.waitForTimeout(200);
   check((await settings.evaluate(() => document.documentElement.dataset.theme)) === "light", "切换浅色主题");
-  await settings.click('[data-theme="dark"]');
+  check((await settings.locator('button[data-theme="light"]').getAttribute("aria-pressed")) === "true", "浅色主题 aria-pressed 更新");
+  await settings.click('button[data-theme="dark"]');
   await settings.waitForTimeout(200);
   check((await settings.evaluate(() => document.documentElement.dataset.theme)) === "dark", "切换深色主题");
+  check((await settings.locator('button[data-theme="dark"]').getAttribute("aria-pressed")) === "true", "深色主题 aria-pressed 更新");
 
   // 搜索页
   await settings.click('.nav-item[data-tab="search"]');
   await settings.waitForSelector("#index-status");
   check(((await settings.locator("#index-status").textContent()) || "").includes("已索引 16 个应用"), "搜索页显示索引数量");
+  check((await settings.locator("#rebuild-index").getAttribute("aria-label")) === "重建索引", "图标按钮 aria-label（重建索引）");
   check((await settings.locator(".dir-row").count()) === 3, "默认 3 个搜索目录");
   await settings.fill("#new-dir", "D:\\资料");
   await settings.click("#add-dir");
@@ -377,6 +437,7 @@ try {
   await settings.click('.nav-item[data-tab="keywords"]');
   await settings.waitForSelector(".kw-row");
   check((await settings.locator(".kw-row").count()) === 3, "默认 3 个关键词");
+  check((await settings.locator("#add-keyword").getAttribute("aria-label")) === "添加关键词", "图标按钮 aria-label（添加关键词）");
   await settings.click("#add-keyword");
   await settings.waitForTimeout(100);
   const row4 = settings.locator(".kw-row").nth(3);
@@ -427,6 +488,7 @@ try {
   check(((await settings.locator("#save-ai").textContent()) || "") === "保存设置", "AI 页签保存按钮为保存设置");
   check(((await settings.locator(".switch-row b").first().textContent()) || "") === "启用", "AI 页签开关标签为启用");
   check((await settings.locator("#ai-mode-seg .seg-btn").count()) === 3, "AI 智能增强有三档模式");
+  check((await settings.locator('[data-ai-mode="standard"]').getAttribute("aria-pressed")) === "true", "AI 模式分段按钮含 aria-pressed");
   const historyText = (await settings.locator(".ai-history").textContent()) || "";
   check(historyText.includes("仅留痕"), "设置页操作记录显示仅留痕");
   check(historyText.includes("打开设置") && historyText.includes("已打开设置"), "设置页操作记录显示指令与消息摘要");
@@ -434,6 +496,11 @@ try {
   check((await settings.locator(".ai-history-row button[data-undo-history]").count()) === 0, "不可撤回条目没有可点的撤回按钮");
   check((await settings.locator(".ai-history-row button[disabled]").count()) >= 1, "不可撤回条目禁用撤回按钮");
   await settings.click('[data-ai-mode="precise"]');
+  check(
+    (await settings.locator('[data-ai-mode="precise"]').getAttribute("aria-pressed")) === "true" &&
+      (await settings.locator('[data-ai-mode="standard"]').getAttribute("aria-pressed")) === "false",
+    "切换 AI 模式更新 aria-pressed",
+  );
   await settings.click("#save-ai");
   await settings.waitForTimeout(250);
   st = await mockState(settings);
@@ -478,6 +545,22 @@ try {
   await settings.waitForTimeout(250);
   st = await mockState(settings);
   check(st.settings.ai.model === "" && st.settings.ai.api_key === "", "AI 智能增强设置可清空回内置");
+
+  await settings.fill("#ai-base", "https://example.com/v1");
+  await settings.fill("#ai-model", "my-model");
+  await settings.fill("#ai-key", "");
+  await settings.click("#save-ai");
+  await settings.waitForTimeout(250);
+  st = await mockState(settings);
+  check(st.settings.ai.base_url === "", "自定义接口缺密钥时拒绝保存");
+  check(((await settings.locator("#app-toast").textContent()) || "").includes("自定义接口地址时必须填写自己的 API 密钥"), "缺密钥提示与 Rust 文案一致");
+  await settings.fill("#ai-key", "sk-test");
+  await settings.fill("#ai-model", "");
+  await settings.click("#save-ai");
+  await settings.waitForTimeout(250);
+  st = await mockState(settings);
+  check(st.settings.ai.base_url === "", "自定义接口缺模型时拒绝保存");
+  check(((await settings.locator("#app-toast").textContent()) || "").includes("自定义接口地址时请填写模型名"), "缺模型提示与 Rust 文案一致");
 
   // 可撤回记录与重复撤回语义
   await settings.evaluate(() => {
@@ -542,6 +625,16 @@ try {
 
   await settings.click("#uninstall-btn");
   await settings.waitForSelector(".modal-mask [data-v='keep']");
+  const uninstallDialog = await settings.evaluate(() => {
+    const box = document.querySelector(".modal-mask .modal-box");
+    const labelledby = box?.getAttribute("aria-labelledby") || "";
+    const label = labelledby ? document.getElementById(labelledby)?.textContent || "" : "";
+    return { labelledby, label, inDialog: !!document.activeElement?.closest(".modal-box") };
+  });
+  check(!!uninstallDialog.labelledby && uninstallDialog.label.includes("卸载快捷启动"), "卸载弹窗 aria-labelledby 指向标题");
+  check(uninstallDialog.inDialog, "卸载弹窗打开后焦点在弹窗内");
+  for (let i = 0; i < 5; i++) await settings.keyboard.press("Tab");
+  check(await settings.evaluate(() => !!document.activeElement?.closest(".modal-box")), "卸载弹窗 Tab 焦点不逃逸");
   await settings.click(".modal-mask [data-v='keep']");
   await settings.waitForSelector(".modal-mask [data-v='1']");
   await settings.click(".modal-mask [data-v='1']");
@@ -573,6 +666,18 @@ try {
   await settings.click("#check-update");
   await settings.waitForFunction(() => (document.getElementById("update-result")?.textContent || "").includes("已经是最新版本"));
   check(true, "检查更新（兼容 v 前缀 tag）");
+  await settings.unroute("https://api.github.com/**");
+  await settings.route("https://api.github.com/**", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ tag_name: "v0.2.0", html_url: "https://evil.example/download" }),
+    }),
+  );
+  await settings.click("#check-update");
+  await settings.waitForFunction(() => (document.getElementById("update-result")?.textContent || "").includes("发现新版本"));
+  const dlUrl = await settings.locator("#update-result button[data-url]").getAttribute("data-url");
+  check(dlUrl === "https://github.com/jugu513/desk-launch/releases", "异常下载地址回退到 Releases 页面");
 
   // ---------- 8. 控制台错误 ----------
   check(errors.length === 0, `页面无报错${errors.length ? "：" + errors.slice(0, 5).join(" | ") : ""}`);

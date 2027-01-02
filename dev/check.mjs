@@ -255,6 +255,52 @@ check(!/\beval\s*\(/.test(calcRs), "Rust 计算器不用 eval");
 const calcTs = read("src/calc.ts");
 check(!/\beval\s*\(/.test(calcTs) && !/new Function/.test(calcTs), "前端计算器不用 eval / Function");
 
+// 审查共性问题修复
+check(
+  uiTs.includes("activateDialog") &&
+    uiTs.includes("getClientRects().length > 0") &&
+    uiTs.includes("aria-labelledby") &&
+    uiTs.includes('e.key !== "Tab"') &&
+    uiTs.includes("data-autofocus"),
+  "弹窗具备焦点陷阱、aria-labelledby 与 data-autofocus",
+);
+check(uiTs.includes("previous.focus()") && uiTs.includes("focusin"), "弹窗支持焦点逃逸兜底与关闭后焦点还原");
+check(
+  settingsTs.includes("activateDialog") &&
+    settingsTs.includes("aria-pressed=") &&
+    settingsTs.includes('aria-label="重建索引"') &&
+    settingsTs.includes('aria-label="添加关键词"'),
+  "设置页弹窗与按钮语义补齐",
+);
+check(
+  settingsTs.includes("AbortController") &&
+    settingsTs.includes("8000") &&
+    settingsTs.includes('startsWith("https://github.com/jugu513/desk-launch/")'),
+  "检查更新超时与下载地址校验",
+);
+check(
+  settingsTs.includes("let saveChain") &&
+    launcherTs.includes("saveSettingsPatch") &&
+    launcherTs.includes("saveChain"),
+  "设置保存串行化",
+);
+check(
+  mockTs.includes("自定义接口地址时必须填写自己的 API 密钥") &&
+    mockTs.includes("自定义接口地址时请填写模型名") &&
+    mockTs.includes("热键不能为空") &&
+    mockTs.includes("new TextEncoder()"),
+  "mock 校验与 Rust 文案对齐并按字节统计",
+);
+check(
+  launcherTs.includes("指令已修改，请重新生成计划") &&
+    launcherTs.includes("parseEnhancePrefix(currentInput)") &&
+    launcherTs.includes("currentInput !== current.inputValue"),
+  "AI 计划执行前校验当前指令",
+);
+check(read("index.html").includes('<link rel="icon" href="data:," />'), "index.html 提供内联 favicon");
+check(configTs.includes("修复审查发现的共性问题"), "CHANGELOG 记录审查修复摘要");
+check(readme.includes("旧计划会立即作废") && faq.includes("旧计划会立即作废"), "README/FAQ 同步 AI 计划作废行为");
+
 if (failed) {
   console.error(`\n${failed} 项未通过`);
   process.exit(1);

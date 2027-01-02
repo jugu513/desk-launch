@@ -27,6 +27,96 @@ export function toast(message: string, ms = 2200): void {
   toastTimer = window.setTimeout(() => node?.classList.remove("show"), ms);
 }
 
+const FOCUSABLE_SELECTOR =
+  'a[href], area[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+let dialogSeq = 0;
+
+/**
+ * 给 role="dialog" 弹窗补齐可访问性：自动 aria-labelledby、Tab / Shift+Tab 焦点陷阱、
+ * 焦点逃逸兜底、[data-autofocus] 优先聚焦，返回清理函数（关闭时还原焦点）。
+ */
+export function activateDialog(wrap: HTMLElement, onEscape?: () => void): () => void {
+  const box =
+    wrap.querySelector<HTMLElement>('.modal-box[role="dialog"]') ||
+    wrap.querySelector<HTMLElement>('[role="dialog"]') ||
+    wrap;
+  if (!box.hasAttribute("aria-label") && !box.hasAttribute("aria-labelledby")) {
+    const heading = box.querySelector<HTMLElement>("h2, h3");
+    if (heading) {
+      if (!heading.id) {
+        let id = `dialog-title-${++dialogSeq}`;
+        while (document.getElementById(id)) id = `dialog-title-${++dialogSeq}`;
+        heading.id = id;
+      }
+      box.setAttribute("aria-labelledby", heading.id);
+    }
+  }
+  const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const focusables = (): HTMLElement[] =>
+    Array.from(box.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+      (el) => !el.hasAttribute("disabled") && el.getAttribute("aria-hidden") !== "true" && el.getClientRects().length > 0,
+    );
+  const focusInside = (shiftKey: boolean): void => {
+    const list = focusables();
+    if (!list.length) {
+      if (!box.hasAttribute("tabindex")) box.setAttribute("tabindex", "-1");
+      box.focus();
+      return;
+    }
+    (shiftKey ? list[list.length - 1] : list[0]).focus();
+  };
+  const onKey = (e: KeyboardEvent): void => {
+    if (e.key === "Escape") {
+      if (!onEscape) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onEscape();
+      return;
+    }
+    if (e.key !== "Tab") return;
+    const list = focusables();
+    if (!list.length) {
+      e.preventDefault();
+      focusInside(e.shiftKey);
+      return;
+    }
+    const first = list[0];
+    const last = list[list.length - 1];
+    const active = document.activeElement as HTMLElement | null;
+    if (!active || !box.contains(active)) {
+      e.preventDefault();
+      focusInside(e.shiftKey);
+      return;
+    }
+    if (e.shiftKey && active === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+  const onFocusIn = (e: FocusEvent): void => {
+    const target = e.target as Node | null;
+    if (target && !box.contains(target)) focusInside(false);
+  };
+  window.addEventListener("keydown", onKey, true);
+  document.addEventListener("focusin", onFocusIn);
+  const auto = box.querySelector<HTMLElement>("[data-autofocus]");
+  const target = auto && auto.getClientRects().length > 0 ? auto : focusables()[0];
+  if (target) target.focus();
+  else {
+    if (!box.hasAttribute("tabindex")) box.setAttribute("tabindex", "-1");
+    box.focus();
+  }
+  return () => {
+    window.removeEventListener("keydown", onKey, true);
+    document.removeEventListener("focusin", onFocusIn);
+    if (previous && previous.isConnected) previous.focus();
+  };
+}
+
 export function modalConfirm(opts: { title: string; message: string; confirmText?: string; cancelText?: string; danger?: boolean }): Promise<boolean> {
   return new Promise((resolve) => {
     const wrap = document.createElement("div");
@@ -37,26 +127,20 @@ export function modalConfirm(opts: { title: string; message: string; confirmText
         <p>${escapeHtml(opts.message)}</p>
         <div class="modal-actions">
           <button class="btn" data-v="0">${escapeHtml(opts.cancelText || "取消")}</button>
-          <button class="btn ${opts.danger ? "btn-danger" : "btn-primary"}" data-v="1">${escapeHtml(opts.confirmText || "确定")}</button>
+          <button class="btn ${opts.danger ? "btn-danger" : "btn-primary"}" data-v="1" data-autofocus>${escapeHtml(opts.confirmText || "确定")}</button>
         </div>
       </div>`;
     document.body.appendChild(wrap);
     let settled = false;
+    let cleanup = (): void => {};
     function done(v: boolean): void {
       if (settled) return;
       settled = true;
-      window.removeEventListener("keydown", onKey, true);
       wrap.remove();
+      cleanup();
       resolve(v);
     }
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        done(false);
-      }
-    }
-    window.addEventListener("keydown", onKey, true);
+    cleanup = activateDialog(wrap, () => done(false));
     wrap.addEventListener("click", (e) => {
       const t = e.target as HTMLElement;
       if (t === wrap) done(false);
@@ -64,7 +148,6 @@ export function modalConfirm(opts: { title: string; message: string; confirmText
       if (v === "0") done(false);
       if (v === "1") done(true);
     });
-    (wrap.querySelector('[data-v="1"]') as HTMLElement)?.focus();
   });
 }
 

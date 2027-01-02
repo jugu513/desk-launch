@@ -61,7 +61,7 @@ Requires Windows 10 / 11 with WebView2 (built into Windows 11, present on most W
 3. Type `12*(3+4)`; the first row shows `84`; press `Enter` to copy.
 4. Type `bd weather` and press `Enter` to search Baidu in your browser.
 5. Type `? weather` to summarize web results with AI 智能增强, or `ai question` to ask directly.
-6. Type `do 打开设置` (or `do 打开微信`) to let AI 智能增强 generate an action plan; the panel shows the plan, review status, the main action (主操作) and rounds; press `Enter` to run or `Esc` to go back.
+6. Type `do 打开设置` (or `do 打开微信`) to let AI 智能增强 generate an action plan; the panel shows the plan, review status, the main action (主操作) and rounds; press `Enter` to run or `Esc` to go back. If you edit the instruction after generating a plan, the old plan is discarded and must be regenerated.
 7. Type `周报` to find files by name in the configured folders.
 8. Type `打开设置` to open Settings, or use the tray menu.
 

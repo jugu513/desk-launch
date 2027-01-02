@@ -167,17 +167,24 @@ function validateSettings(s: T.Settings): T.Settings {
   const dirs: string[] = [];
   for (const d of out.search_dirs || []) {
     const t = String(d).trim();
-    if (t && !dirs.some((x) => x.toLowerCase() === t.toLowerCase())) dirs.push(t);
+    if (!t) continue;
+    if (dirs.some((x) => x.toLowerCase() === t.toLowerCase())) continue;
+    if (dirs.length >= 20) throw new Error("搜索目录最多 20 个");
+    dirs.push(t);
   }
   out.search_dirs = dirs;
+  if ((out.keywords || []).length > 50) throw new Error("关键词最多 50 个");
   const kws: T.Keyword[] = [];
   for (const k of out.keywords || []) {
     const key = String(k.key || "").trim().toLowerCase();
     const name = String(k.name || "").trim();
     const url = String(k.url || "").trim();
     if (!key) throw new Error("关键词不能为空");
-    if (/\s/.test(key)) throw new Error(`关键词「${key}」格式不对：不能含空格`);
+    if (Array.from(key).length > 20 || /\s/.test(key)) {
+      throw new Error(`关键词「${key}」格式不对：不能含空格，最多 20 个字符`);
+    }
     if (!name) throw new Error("关键词名称不能为空");
+    if (Array.from(name).length > 30) throw new Error(`关键词名称「${name}」太长，最多 30 个字符`);
     if (!/^https?:\/\//.test(url)) throw new Error(`「${name}」的链接要以 http:// 或 https:// 开头`);
     if (!url.includes("{q}")) throw new Error(`「${name}」的链接里要包含 {q}，用来放搜索词`);
     if (kws.some((x) => x.key === key)) continue;
@@ -191,18 +198,39 @@ function validateSettings(s: T.Settings): T.Settings {
   if (Array.from(model).length > 60) throw new Error("AI 智能增强模型名太长，最多 60 个字符");
   const api_key = String(ai.api_key || "").trim();
   if (Array.from(api_key).length > 200) throw new Error("AI 智能增强密钥太长");
-  out.ai = {
+  const nextAi: T.AiSettings = {
     enabled: ai.enabled !== false,
     base_url,
     model,
     api_key,
     mode: normalizeAiMode(ai.mode),
   };
+  ensureAiCredentials(nextAi);
+  out.ai = nextAi;
   out.launcher_width = Math.min(900, Math.max(480, Number(out.launcher_width) || 680));
-  out.pinned = Array.from(new Set((out.pinned || []).map((p) => String(p || "").trim()).filter(Boolean)));
-  out.custom_commands = (out.custom_commands || [])
-    .map((c) => ({ name: String(c.name || "").trim(), command: String(c.command || "").trim() }))
-    .filter((c) => c.name || c.command);
+  const pinned: string[] = [];
+  for (const raw of out.pinned || []) {
+    const t = String(raw || "").trim();
+    if (!t) continue;
+    if (pinned.some((x) => x.toLowerCase() === t.toLowerCase())) continue;
+    if (pinned.length >= 100) throw new Error("置顶项最多 100 个");
+    pinned.push(t);
+  }
+  out.pinned = pinned;
+  const cmds: T.CustomCommand[] = [];
+  for (const raw of out.custom_commands || []) {
+    const name = String(raw.name || "").trim();
+    const command = String(raw.command || "").trim();
+    if (!name && !command) continue;
+    if (!name) throw new Error("自定义命令要填名称");
+    if (!command) throw new Error(`自定义命令「${name}」要填要执行的命令`);
+    if (Array.from(name).length > 30) throw new Error(`自定义命令名称「${name}」太长，最多 30 个字符`);
+    if (Array.from(command).length > 500) throw new Error(`自定义命令「${name}」的命令太长`);
+    if (cmds.some((x) => x.name.toLowerCase() === name.toLowerCase())) continue;
+    if (cmds.length >= 30) throw new Error("自定义命令最多 30 个");
+    cmds.push({ name, command });
+  }
+  out.custom_commands = cmds;
   return out;
 }
 
@@ -383,8 +411,8 @@ export async function mockInvoke(cmd: string, args: Record<string, any>): Promis
     case "data_usage":
       return {
         paths: mockPaths(),
-        data_bytes: JSON.stringify(s).length,
-        index_bytes: JSON.stringify(MOCK_INDEX).length,
+        data_bytes: new TextEncoder().encode(JSON.stringify(s)).length,
+        index_bytes: new TextEncoder().encode(JSON.stringify(MOCK_INDEX)).length,
         backups_bytes: s.settings.last_backup ? 1024 : 0,
         backup_count: s.settings.last_backup ? 1 : 0,
         webview_bytes: 0,
